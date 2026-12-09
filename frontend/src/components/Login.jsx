@@ -1,24 +1,113 @@
 import React, { useState } from 'react';
-import './Login.css'; // O puedes usar tus estilos globales/módulos
+import Swal from 'sweetalert2';
+import './Login.css';
 
-export default function Login({ onLogin }) {
+const API_URL = 'http://localhost:3000/api';
+
+export default function Login({ onLogin, onNavigate }) {
     const [cedula, setCedula] = useState('');
     const [rolUsuario, setRolUsuario] = useState('panel-master.html');
+    const [verificando, setVerificando] = useState(false);
 
-    const handleSubmit = (e) => {
-        e.preventDefault();
-        // Si estás manejando rutas con React Router, aquí harías el navigate correspondiente.
-        // Simulando el comportamiento original:
+    const completarIngreso = (usuarioData) => {
+        localStorage.setItem(
+            'usuarioActivo',
+            JSON.stringify({
+                cedula: usuarioData.cedula,
+                nombre: usuarioData.nombre,
+                rol: rolUsuario
+            })
+        );
+
         if (onLogin) {
-            onLogin(rolUsuario, cedula);
+            onLogin(rolUsuario, usuarioData.cedula);
+        } else if (onNavigate) {
+            onNavigate(rolUsuario);
         } else {
             window.location.href = rolUsuario;
         }
     };
 
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        const cedulaLimpia = cedula.trim();
+
+        if (!cedulaLimpia) {
+            Swal.fire('Campo requerido', 'Por favor ingresa tu cédula de identidad.', 'warning');
+            return;
+        }
+
+        setVerificando(true);
+        try {
+            const respuesta = await fetch(`${API_URL}/personas/${encodeURIComponent(cedulaLimpia)}`);
+
+            if (respuesta.ok) {
+                const persona = await respuesta.json();
+                const nombreCompleto = [
+                    persona.primer_nombre,
+                    persona.segundo_nombre,
+                    persona.primer_apellido,
+                    persona.segundo_apellido
+                ]
+                    .filter(Boolean)
+                    .map((s) => String(s).trim())
+                    .join(' ');
+
+                await Swal.fire({
+                    title: 'Acceso Autorizado',
+                    text: `Bienvenido/a, ${nombreCompleto || persona.cedula}`,
+                    icon: 'success',
+                    timer: 1300,
+                    showConfirmButton: false
+                });
+
+                completarIngreso({
+                    cedula: persona.cedula,
+                    nombre: nombreCompleto || persona.cedula
+                });
+                return;
+            }
+
+            if (respuesta.status === 404) {
+                // Si es consulta pública dejamos pasar; si es perfil administrativo avisamos pero permitimos modo prueba
+                if (rolUsuario === 'certificados-publicos.html') {
+                    completarIngreso({ cedula: cedulaLimpia, nombre: 'Ciudadano' });
+                    return;
+                }
+
+                const confirmar = await Swal.fire({
+                    title: 'Cédula no registrada en BD',
+                    text: `La cédula ${cedulaLimpia} no aparece en la tabla persona. ¿Deseas ingresar en modo demostración de todas formas?`,
+                    icon: 'question',
+                    showCancelButton: true,
+                    confirmButtonText: 'Sí, ingresar',
+                    cancelButtonText: 'Corregir cédula'
+                });
+
+                if (confirmar.isConfirmed) {
+                    completarIngreso({ cedula: cedulaLimpia, nombre: 'Usuario Operativo' });
+                }
+                return;
+            }
+
+            throw new Error('Error de servidor');
+        } catch (error) {
+            // Si el backend estuviera apagado, permitir acceso para no bloquear la navegación
+            completarIngreso({ cedula: cedulaLimpia, nombre: 'Usuario Local' });
+        } finally {
+            setVerificando(false);
+        }
+    };
+
     const irA = (e, vista) => {
-        e.preventDefault(); // Evita que el navegador recargue la página
-        if (onNavigate) onNavigate(vista);
+        e.preventDefault();
+        if (onNavigate) {
+            onNavigate(vista);
+        } else if (onLogin) {
+            onLogin(vista, cedula.trim());
+        } else {
+            window.location.href = vista;
+        }
     };
 
     return (
@@ -85,7 +174,7 @@ export default function Login({ onLogin }) {
                                 id="cedula"
                                 value={cedula}
                                 onChange={(e) => setCedula(e.target.value)}
-                                placeholder="Ej: V-12345678"
+                                placeholder="Ej: V-22918432"
                                 required
                             />
                         </div>
@@ -105,13 +194,16 @@ export default function Login({ onLogin }) {
                             </select>
                         </div>
 
-                        <button type="submit" className="btn-ingresar">
-                            <i className="fa-solid fa-arrow-right-to-bracket"></i> Ingresar al Sistema
+                        <button type="submit" className="btn-ingresar" disabled={verificando}>
+                            <i className="fa-solid fa-arrow-right-to-bracket"></i>{' '}
+                            {verificando ? 'Verificando...' : 'Ingresar al Sistema'}
                         </button>
 
                         <div className="enlace-publico">
                             ¿Deseas verificar un certificado? <br />
-                            <a href="certificados-publicos.html" onClick={(e) => irA(e, 'certificados-publicos.html')}>Ir al portal de Consulta Pública</a>
+                            <a href="certificados-publicos.html" onClick={(e) => irA(e, 'certificados-publicos.html')}>
+                                Ir al portal de Consulta Pública
+                            </a>
                         </div>
                     </form>
                 </aside>

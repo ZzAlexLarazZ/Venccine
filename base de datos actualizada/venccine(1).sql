@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Servidor: 127.0.0.1
--- Tiempo de generación: 08-12-2026 a las 23:47:44
+-- Tiempo de generación: 09-12-2026 a las 07:01:24
 -- Versión del servidor: 10.4.32-MariaDB
 -- Versión de PHP: 8.2.12
 
@@ -132,7 +132,8 @@ INSERT INTO `centro` (`id_centro`, `nombre`, `rif`, `direccion`, `numero_emergen
 (84, 'Clínica Falcón', NULL, 'Av. 8 Santa Rita con Calle 85 Falcón, Maracaibo', NULL, NULL, NULL, NULL, NULL, NULL, 115),
 (85, 'Hospital Dr. Noriega Trigo', NULL, 'Av. Principal de San Francisco, Urb. La Coromoto, San Francisco', NULL, NULL, NULL, NULL, NULL, NULL, 119),
 (86, 'Hospital General de Cabimas Dr. Adolfo D\'Empaire', NULL, 'Av. Andrés Bello, Sector Punta Icotea, Cabimas', NULL, NULL, NULL, NULL, NULL, NULL, 120),
-(87, 'Hospital Pedro García Clara', NULL, 'Av. Arterial 7, Sector El Danto, Ciudad Ojeda', NULL, NULL, NULL, NULL, NULL, NULL, 121);
+(87, 'Hospital Pedro García Clara', NULL, 'Av. Arterial 7, Sector El Danto, Ciudad Ojeda', NULL, NULL, NULL, NULL, NULL, NULL, 121),
+(88, 'cdi', 'j-00000001', 'a, ae', '000000000', 'persona', 'plaza | Tel: 04000000000 | WA: 04000000000 | Dir. Médico: persona1 | Dir. Comercial: persona2', 'edificio.jpg', 'oficina.jpg', 'logo medicina.jpg', 113);
 
 -- --------------------------------------------------------
 
@@ -147,20 +148,24 @@ CREATE TABLE `cert_salud` (
   `codigo` varchar(60) NOT NULL,
   `fecha_emision` date NOT NULL DEFAULT curdate(),
   `direccion` varchar(255) DEFAULT NULL,
-  `id_persona` int(11) NOT NULL
+  `id_persona` int(11) NOT NULL,
+  `observaciones` text DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 --
 -- Volcado de datos para la tabla `cert_salud`
 --
 
-INSERT INTO `cert_salud` (`id`, `id_examen`, `id_dosis`, `codigo`, `fecha_emision`, `direccion`, `id_persona`) VALUES
-(1, 1, 1, 'CERT-VEN-2026-000101', '2026-11-10', NULL, 1),
-(2, 5, 3, 'CERT-VEN-2026-000102', '2026-11-10', NULL, 2),
-(3, 2, 4, 'CERT-VEN-2026-000103', '2026-11-10', NULL, 3),
-(4, 3, 5, 'CERT-VEN-2026-000104', '2026-11-10', NULL, 4),
-(5, 4, 6, 'CERT-VEN-2026-000105', '2026-11-10', NULL, 5),
-(6, 6, 7, 'CERT-VEN-2026-000106', '2026-11-10', NULL, 6);
+INSERT INTO `cert_salud` (`id`, `id_examen`, `id_dosis`, `codigo`, `fecha_emision`, `direccion`, `id_persona`, `observaciones`) VALUES
+(1, 1, 1, 'CERT-VEN-2026-000101', '2026-11-10', NULL, 1, NULL),
+(2, 5, 3, 'CERT-VEN-2026-000102', '2026-11-10', NULL, 2, NULL),
+(3, 2, 4, 'CERT-VEN-2026-000103', '2026-11-10', NULL, 3, NULL),
+(4, 3, 5, 'CERT-VEN-2026-000104', '2026-11-10', NULL, 4, NULL),
+(5, 4, 6, 'CERT-VEN-2026-000105', '2026-11-10', NULL, 5, NULL),
+(6, 6, 7, 'CERT-VEN-2026-000106', '2026-11-10', NULL, 6, NULL),
+(7, 1, 7, 'CERT-VEN-2026-713738', '2026-12-09', 'Hospital Dr. José Gregorio Hernández', 6, NULL),
+(8, 1, 9, 'CERT-VEN-2026-110867', '2026-12-09', 'cdi', 7, NULL),
+(9, 1, 10, 'CERT-VEN-2026-974483', '2026-12-09', 'cdi', 8, 'paciente apto');
 
 -- --------------------------------------------------------
 
@@ -693,21 +698,27 @@ CREATE TABLE `dosis` (
   `vacuna_aplicada` varchar(120) DEFAULT NULL,
   `lote` varchar(60) NOT NULL,
   `fecha` date NOT NULL,
-  `id_centro` int(11) NOT NULL
+  `id_centro` int(11) NOT NULL,
+  `responsable` varchar(120) DEFAULT NULL,
+  `observaciones` text DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 --
 -- Volcado de datos para la tabla `dosis`
 --
 
-INSERT INTO `dosis` (`id_dosis`, `id_persona`, `id_vacunas`, `numero_dosis`, `vacuna_aplicada`, `lote`, `fecha`, `id_centro`) VALUES
-(1, 1, 1, 1, NULL, 'LOT-TD-2026-001', '2026-02-14', 30),
-(2, 1, 2, 1, NULL, 'LOT-HB-2026-045', '2026-03-01', 30),
-(3, 2, 3, 1, NULL, 'LOT-FA-2026-102', '2026-04-10', 21),
-(4, 3, 1, 1, NULL, 'LOT-TD-2026-088', '2026-05-20', 81),
-(5, 4, 6, 1, NULL, 'LOT-INF-2026-310', '2026-06-12', 52),
-(6, 5, 4, 1, NULL, 'LOT-SIN-2026-512', '2026-07-05', 47),
-(7, 6, 2, 1, NULL, 'LOT-HB-2026-219', '2026-08-18', 3);
+INSERT INTO `dosis` (`id_dosis`, `id_persona`, `id_vacunas`, `numero_dosis`, `vacuna_aplicada`, `lote`, `fecha`, `id_centro`, `responsable`, `observaciones`) VALUES
+(1, 1, 1, 1, NULL, 'LOT-TD-2026-001', '2026-02-14', 30, NULL, NULL),
+(2, 1, 2, 1, NULL, 'LOT-HB-2026-045', '2026-03-01', 30, NULL, NULL),
+(3, 2, 3, 1, NULL, 'LOT-FA-2026-102', '2026-04-10', 21, NULL, NULL),
+(4, 3, 1, 1, NULL, 'LOT-TD-2026-088', '2026-05-20', 81, NULL, NULL),
+(5, 4, 6, 1, NULL, 'LOT-INF-2026-310', '2026-06-12', 52, NULL, NULL),
+(6, 5, 4, 1, NULL, 'LOT-SIN-2026-512', '2026-07-05', 47, NULL, NULL),
+(7, 6, 2, 1, NULL, 'LOT-HB-2026-219', '2026-08-18', 3, NULL, NULL),
+(8, 6, 1, 1, 'Toxoide Tetánico Diftérico (Td)', 'LOTE-ENV-2047', '2026-12-09', 1, NULL, NULL),
+(9, 7, 3, 1, 'Antiamarílica (Fiebre Amarilla)', 'LOTE-ENV-2047', '2026-12-09', 88, NULL, NULL),
+(10, 8, 6, 1, 'Influenza Estacional Tetravalente', 'LOTE-ENV-1919', '2026-12-04', 88, 'lic. josef perez', NULL),
+(11, 7, 6, 1, 'Influenza Estacional Tetravalente', 'LOTE-ENV-1919', '2026-11-10', 10, 'lic. juan ramirez', 'paciente con debilidad');
 
 -- --------------------------------------------------------
 
@@ -800,6 +811,13 @@ CREATE TABLE `ministerio` (
   `id_vacunas` int(11) NOT NULL,
   `id_dosis` int(11) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+--
+-- Volcado de datos para la tabla `ministerio`
+--
+
+INSERT INTO `ministerio` (`id_ministerio`, `destino`, `fecha`, `lote`, `vacuna`, `cantidad`, `id_estado`, `id_vacunas`, `id_dosis`) VALUES
+(1, 'Amazonas', '2026-12-09', 'LOTE-ENV-1000', 'COVID-19 (Sputnik V)', 111, 1, 5, 1);
 
 -- --------------------------------------------------------
 
@@ -2329,20 +2347,54 @@ CREATE TABLE `personas` (
   `telefono` varchar(30) DEFAULT NULL,
   `correo` varchar(120) DEFAULT NULL,
   `grupo_sanguineo` varchar(10) DEFAULT NULL,
-  `tutor_legal` varchar(150) DEFAULT NULL
+  `tutor_legal` varchar(150) DEFAULT NULL,
+  `direccion` varchar(255) DEFAULT NULL,
+  `alergias` text DEFAULT NULL,
+  `afecciones` text DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 --
 -- Volcado de datos para la tabla `personas`
 --
 
-INSERT INTO `personas` (`tipo_documento`, `id_persona`, `cedula`, `primer_nombre`, `segundo_nombre`, `primer_apellido`, `segundo_apellido`, `fecha_nacimiento`, `genero`, `telefono`, `correo`, `grupo_sanguineo`, `tutor_legal`) VALUES
-('V', 1, 'V-18452310', 'Carlos Eduardo', NULL, 'Mendoza Pérez', NULL, '1990-04-15', NULL, '0414-2345678', NULL, NULL, NULL),
-('V', 2, 'V-22918432', 'María Fernanda', NULL, 'Rodríguez Gómez', NULL, '1995-08-22', NULL, '0412-8765432', NULL, NULL, NULL),
-('V', 3, 'V-15678901', 'José Gregorio', NULL, 'Hernández Bolívar', NULL, '1984-11-03', NULL, '0424-1122334', NULL, NULL, NULL),
-('V', 4, 'V-26104982', 'Valentina Sofía', NULL, 'Castillo Rivas', NULL, '1998-02-19', NULL, '0416-9988776', NULL, NULL, NULL),
-('V', 5, 'V-12345678', 'Luis Alberto', NULL, 'Suárez Villamizar', NULL, '1978-07-30', NULL, '0414-7654321', NULL, NULL, NULL),
-('V', 6, 'V-29841205', 'Oriana Gabriela', NULL, 'Morales Chacón', NULL, '2001-12-10', NULL, '0412-3344556', NULL, NULL, NULL);
+INSERT INTO `personas` (`tipo_documento`, `id_persona`, `cedula`, `primer_nombre`, `segundo_nombre`, `primer_apellido`, `segundo_apellido`, `fecha_nacimiento`, `genero`, `telefono`, `correo`, `grupo_sanguineo`, `tutor_legal`, `direccion`, `alergias`, `afecciones`) VALUES
+('V', 1, 'V-18452310', 'Carlos Eduardo', NULL, 'Mendoza Pérez', NULL, '1990-04-15', NULL, '0414-2345678', NULL, NULL, NULL, NULL, NULL, NULL),
+('V', 2, 'V-22918432', 'María', ' Fernanda', 'Rodríguez ', 'Gómez', '1995-08-22', 'femenino', '0412-8765432', 'zzz@zzz.dev', 'a+', 'su persona', NULL, NULL, NULL),
+('V', 3, 'V-15678901', 'José Gregorio', NULL, 'Hernández Bolívar', NULL, '1984-11-03', NULL, '0424-1122334', NULL, NULL, NULL, NULL, NULL, NULL),
+('V', 4, 'V-26104982', 'Valentina Sofía', NULL, 'Castillo Rivas', NULL, '1998-02-19', NULL, '0416-9988776', NULL, NULL, NULL, NULL, NULL, NULL),
+('V', 5, 'V-12345678', 'Luis Alberto', NULL, 'Suárez Villamizar', NULL, '1978-07-30', NULL, '0414-7654321', NULL, NULL, NULL, NULL, NULL, NULL),
+('V', 6, 'V-29841205', 'Oriana Gabriela', NULL, 'Morales Chacón', NULL, '2001-12-10', NULL, '0412-3344556', NULL, NULL, NULL, NULL, NULL, NULL),
+('V', 7, 'V-15781332', 'Valery', 'Josefa', 'Key', 'Stim', '1987-07-20', 'femenino', '04163789870', 'valerystim8787@gmail.com', 'b+', 'No posee', NULL, NULL, NULL),
+('V', 8, 'V-4367834', 'Jordy', 'Esteban', 'Quito', 'Lopez', '1993-12-22', 'masculino', '04267871434', 'estebanquito@gmail.com', 'a+', 'No posee', 'aragua, la victoria, las palmas', 'penicilina', 'hipertension');
+
+-- --------------------------------------------------------
+
+--
+-- Estructura de tabla para la tabla `solicitudes`
+--
+
+CREATE TABLE `solicitudes` (
+  `id_solicitud` int(11) NOT NULL,
+  `id_persona` int(11) DEFAULT NULL,
+  `cedula` varchar(25) NOT NULL,
+  `nombre_paciente` varchar(150) NOT NULL,
+  `direccion` varchar(255) DEFAULT NULL,
+  `telefono` varchar(50) DEFAULT NULL,
+  `correo` varchar(120) DEFAULT NULL,
+  `id_vacuna` int(11) DEFAULT NULL,
+  `nombre_vacuna` varchar(120) NOT NULL,
+  `centro_asignado` varchar(150) DEFAULT NULL,
+  `motivo_rechazo` text DEFAULT NULL,
+  `fecha_solicitud` date DEFAULT curdate(),
+  `estatus` varchar(30) DEFAULT 'Pendiente'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+--
+-- Volcado de datos para la tabla `solicitudes`
+--
+
+INSERT INTO `solicitudes` (`id_solicitud`, `id_persona`, `cedula`, `nombre_paciente`, `direccion`, `telefono`, `correo`, `id_vacuna`, `nombre_vacuna`, `centro_asignado`, `motivo_rechazo`, `fecha_solicitud`, `estatus`) VALUES
+(1, 6, 'V-29841205', 'Oriana Gabriela Morales Chacón', 'amazonas, puerto ayacucho, rio negro', '0412-3344556', 'orianaoriana@gmail.com', NULL, 'Toxoide Tetánico Diftérico (Td)', NULL, NULL, '2026-12-09', 'Aprobada');
 
 -- --------------------------------------------------------
 
@@ -2359,6 +2411,13 @@ CREATE TABLE `subregion` (
   `id_centro` int(11) NOT NULL,
   `id_ministerio` int(11) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+--
+-- Volcado de datos para la tabla `subregion`
+--
+
+INSERT INTO `subregion` (`id_subregion`, `destino`, `cantidad`, `lote`, `vacuna`, `id_centro`, `id_ministerio`) VALUES
+(1, 'Clínica Amazonas', 100, 'LOTE-ENV-1000', 'COVID-19 (Sputnik V)', 2, 1);
 
 -- --------------------------------------------------------
 
@@ -2502,6 +2561,12 @@ ALTER TABLE `personas`
   ADD UNIQUE KEY `cedula` (`cedula`);
 
 --
+-- Indices de la tabla `solicitudes`
+--
+ALTER TABLE `solicitudes`
+  ADD PRIMARY KEY (`id_solicitud`);
+
+--
 -- Indices de la tabla `subregion`
 --
 ALTER TABLE `subregion`
@@ -2531,13 +2596,13 @@ ALTER TABLE `vacunas`
 -- AUTO_INCREMENT de la tabla `centro`
 --
 ALTER TABLE `centro`
-  MODIFY `id_centro` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=88;
+  MODIFY `id_centro` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=89;
 
 --
 -- AUTO_INCREMENT de la tabla `cert_salud`
 --
 ALTER TABLE `cert_salud`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=7;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=10;
 
 --
 -- AUTO_INCREMENT de la tabla `ciudades`
@@ -2549,7 +2614,7 @@ ALTER TABLE `ciudades`
 -- AUTO_INCREMENT de la tabla `dosis`
 --
 ALTER TABLE `dosis`
-  MODIFY `id_dosis` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=8;
+  MODIFY `id_dosis` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=12;
 
 --
 -- AUTO_INCREMENT de la tabla `estado`
@@ -2567,7 +2632,7 @@ ALTER TABLE `examenes`
 -- AUTO_INCREMENT de la tabla `ministerio`
 --
 ALTER TABLE `ministerio`
-  MODIFY `id_ministerio` int(11) NOT NULL AUTO_INCREMENT;
+  MODIFY `id_ministerio` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
 
 --
 -- AUTO_INCREMENT de la tabla `municipio`
@@ -2585,13 +2650,19 @@ ALTER TABLE `parroquia`
 -- AUTO_INCREMENT de la tabla `personas`
 --
 ALTER TABLE `personas`
-  MODIFY `id_persona` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=7;
+  MODIFY `id_persona` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=9;
+
+--
+-- AUTO_INCREMENT de la tabla `solicitudes`
+--
+ALTER TABLE `solicitudes`
+  MODIFY `id_solicitud` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
 
 --
 -- AUTO_INCREMENT de la tabla `subregion`
 --
 ALTER TABLE `subregion`
-  MODIFY `id_subregion` int(11) NOT NULL AUTO_INCREMENT;
+  MODIFY `id_subregion` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
 
 --
 -- AUTO_INCREMENT de la tabla `usuarios`

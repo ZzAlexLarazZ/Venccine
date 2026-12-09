@@ -1,40 +1,165 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import Swal from 'sweetalert2';
 import './DistribucionRegional.css';
 
+const API_URL = 'http://localhost:3000/api';
+
 export default function DistribucionRegional({ onNavigate }) {
-    // Estado para el formulario de distribución hacia los centros
     const [formData, setFormData] = useState({
         centroSalud: '',
-        vacunaDistribucion: '',
+        idMinisterio: '',
         loteVacuna: '',
         cantidadDistribuir: ''
     });
 
-    // Inventario simulado de lo que el Ministerio envió a la Subregión (Límites)
-    const inventarioMinisterio = [
-        { id: 1, vacuna: 'Fiebre Amarilla', lote: 'LOTE-ENV-8849', cantidadTotal: 1500, disponible: 1200 },
-        { id: 2, vacuna: 'Pentavalente', lote: 'PV-9012-XT', cantidadTotal: 2500, disponible: 2100 },
-        { id: 3, vacuna: 'Hepatitis B', lote: 'HB-3021-AZ', cantidadTotal: 1000, disponible: 850 },
-        { id: 4, vacuna: 'Toxoide Tetánico', lote: 'TT-4412-CC', cantidadTotal: 3000, disponible: 2750 }
-    ];
+    const [centros, setCentros] = useState([]);
+    const [inventarioMinisterio, setInventarioMinisterio] = useState([]);
+    const [cargando, setCargando] = useState(true);
+    const [enviando, setEnviando] = useState(false);
+
+    const cargarDatos = async () => {
+        setCargando(true);
+        try {
+            const [resCentros, resMinisterio, resSubregiones] = await Promise.allSettled([
+                fetch(`${API_URL}/centros`),
+                fetch(`${API_URL}/ministerio`),
+                fetch(`${API_URL}/subregiones`)
+            ]);
+
+            const listaCentros =
+                resCentros.status === 'fulfilled' && resCentros.value.ok ? await resCentros.value.json() : [];
+            const listaMinisterio =
+                resMinisterio.status === 'fulfilled' && resMinisterio.value.ok ? await resMinisterio.value.json() : [];
+            const listaSubregiones =
+                resSubregiones.status === 'fulfilled' && resSubregiones.value.ok ? await resSubregiones.value.json() : [];
+
+            setCentros(Array.isArray(listaCentros) ? listaCentros : []);
+
+            const lotesFormateados = (Array.isArray(listaMinisterio) ? listaMinisterio : []).map((item) => {
+                const total = Number(item.cantidad || 0);
+                // Sumar dosis ya distribuidas de este envío del ministerio
+                const distribuido = (Array.isArray(listaSubregiones) ? listaSubregiones : [])
+                    .filter((s) => Number(s.id_ministerio) === Number(item.id_ministerio))
+                    .reduce((acc, s) => acc + Number(s.cantidad || 0), 0);
+
+                return {
+                    id_ministerio: item.id_ministerio,
+                    vacuna: item.nombre_vacuna || item.vacuna || 'Biológico',
+                    lote: item.lote || 'SIN-LOTE',
+                    destinoEstado: item.estado || item.destino || '',
+                    cantidadTotal: total,
+                    disponible: Math.max(0, total - distribuido)
+                };
+            });
+
+            setInventarioMinisterio(lotesFormateados);
+        } catch (error) {
+            console.error('Error cargando datos de distribución:', error);
+        } finally {
+            setCargando(false);
+        }
+    };
+
+    useEffect(() => {
+        cargarDatos();
+    }, []);
 
     const handleChange = (e) => {
         const { id, value } = e.target;
+
+        if (id === 'idMinisterio') {
+            const loteMatch = inventarioMinisterio.find(
+                (item) => String(item.id_ministerio) === String(value)
+            );
+            setFormData((prev) => ({
+                ...prev,
+                idMinisterio: value,
+                loteVacuna: loteMatch ? loteMatch.lote : ''
+            }));
+            return;
+        }
+
         setFormData((prev) => ({ ...prev, [id]: value }));
     };
 
     const handleReset = () => {
         setFormData({
             centroSalud: '',
-            vacunaDistribucion: '',
+            idMinisterio: '',
             loteVacuna: '',
             cantidadDistribuir: ''
         });
     };
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
-        alert(`¡Distribución exitosa! Se enviaron ${formData.cantidadDistribuir} dosis de ${formData.vacunaDistribucion} (Lote: ${formData.loteVacuna}) al ${formData.centroSalud}.`);
+        const cantidadNum = Number(formData.cantidadDistribuir);
+
+        if (cantidadNum <= 0) {
+            Swal.fire('Cantidad inválida', 'Ingresa una cantidad mayor a 0.', 'warning');
+            return;
+        }
+
+        const loteSeleccionado = inventarioMinisterio.find(
+            (item) => String(item.id_ministerio) === String(formData.idMinisterio)
+        );
+
+        if (!loteSeleccionado) {
+            Swal.fire('Lote requerido', 'Selecciona un lote recibido del Ministerio.', 'warning');
+            return;
+        }
+
+        if (cantidadNum > loteSeleccionado.disponible) {
+            Swal.fire(
+                'Stock insuficiente',
+                `Solo hay ${loteSeleccionado.disponible} dosis disponibles para el lote ${loteSeleccionado.lote}.`,
+                'error'
+            );
+            return;
+        }
+
+        const centroObj = centros.find((c) => String(c.id_centro) === String(formData.centroSalud));
+        if (!centroObj) {
+            Swal.fire('Centro requerido', 'Selecciona un centro de salud destino.', 'warning');
+            return;
+        }
+
+        setEnviando(true);
+        try {
+            const payload = {
+                destino: centroObj.nombre,
+                cantidad: cantidadNum,
+                lote: formData.loteVacuna.trim(),
+                vacuna: loteSeleccionado.vacuna,
+                id_centro: Number(centroObj.id_centro),
+                id_ministerio: Number(loteSeleccionado.id_ministerio)
+            };
+
+            const respuesta = await fetch(`${API_URL}/subregiones`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!respuesta.ok) {
+                const errData = await respuesta.json().catch(() => ({}));
+                throw new Error(errData.error || errData.mensaje || 'Error al registrar la distribución');
+            }
+
+            await Swal.fire({
+                title: '¡Distribución Exitosa!',
+                text: `Se enviaron ${cantidadNum} dosis de ${loteSeleccionado.vacuna} (Lote: ${formData.loteVacuna}) al centro ${centroObj.nombre}.`,
+                icon: 'success',
+                confirmButtonText: 'Aceptar'
+            });
+
+            handleReset();
+            cargarDatos();
+        } catch (error) {
+            Swal.fire('Error', error.message || 'No se pudo completar la distribución.', 'error');
+        } finally {
+            setEnviando(false);
+        }
     };
 
     const irA = (e, vista) => {
@@ -96,14 +221,31 @@ export default function DistribucionRegional({ onNavigate }) {
                                 </tr>
                             </thead>
                             <tbody>
-                                {inventarioMinisterio.map((item) => (
-                                    <tr key={item.id}>
-                                        <td><strong>{item.vacuna}</strong></td>
-                                        <td><code>{item.lote}</code></td>
-                                        <td>{item.cantidadTotal} dosis</td>
-                                        <td><span className="badge-disponible">{item.disponible} dosis</span></td>
+                                {cargando ? (
+                                    <tr>
+                                        <td colSpan="4" style={{ textAlign: 'center', padding: '1.2rem' }}>
+                                            Cargando inventario subregional...
+                                        </td>
                                     </tr>
-                                ))}
+                                ) : inventarioMinisterio.length === 0 ? (
+                                    <tr>
+                                        <td colSpan="4" style={{ textAlign: 'center', padding: '1.2rem' }}>
+                                            No hay lotes registrados en el Ministerio todavía. Registra uno en "Envío de Vacunas".
+                                        </td>
+                                    </tr>
+                                ) : (
+                                    inventarioMinisterio.map((item) => (
+                                        <tr key={item.id_ministerio}>
+                                            <td>
+                                                <strong>{item.vacuna}</strong>
+                                                {item.destinoEstado ? ` (${item.destinoEstado})` : ''}
+                                            </td>
+                                            <td><code>{item.lote}</code></td>
+                                            <td>{item.cantidadTotal} dosis</td>
+                                            <td><span className="badge-disponible">{item.disponible} dosis</span></td>
+                                        </tr>
+                                    ))
+                                )}
                             </tbody>
                         </table>
                     </div>
@@ -126,29 +268,31 @@ export default function DistribucionRegional({ onNavigate }) {
                                 required
                             >
                                 <option value="">Seleccione el centro de salud...</option>
-                                <option value="Hospital General del Estado - Sede Principal">Hospital General del Estado - Sede Principal</option>
-                                <option value="Ambulatorio Urbano Tipo II - San Benito">Ambulatorio Urbano Tipo II - San Benito</option>
-                                <option value="Centro Clínico Popular La Candelaria">Centro Clínico Popular La Candelaria</option>
-                                <option value="Consultorio Popular Barrio Adentro - Sector Sur">Consultorio Popular Barrio Adentro - Sector Sur</option>
+                                {centros.map((centro) => (
+                                    <option key={centro.id_centro} value={centro.id_centro}>
+                                        {centro.nombre}
+                                    </option>
+                                ))}
                             </select>
                         </div>
 
-                        {/* Vacuna a Distribuir y Lote */}
+                        {/* Vacuna / Lote del Ministerio */}
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem' }}>
                             <div className="info-group">
-                                <label htmlFor="vacunaDistribucion" className="info-label">Vacuna a Distribuir:</label>
+                                <label htmlFor="idMinisterio" className="info-label">Vacuna / Lote del Ministerio:</label>
                                 <select
-                                    id="vacunaDistribucion"
+                                    id="idMinisterio"
                                     className="info-input"
-                                    value={formData.vacunaDistribucion}
+                                    value={formData.idMinisterio}
                                     onChange={handleChange}
                                     required
                                 >
-                                    <option value="">Seleccione la vacuna...</option>
-                                    <option value="Fiebre Amarilla">Fiebre Amarilla</option>
-                                    <option value="Pentavalente">Pentavalente</option>
-                                    <option value="Hepatitis B">Hepatitis B</option>
-                                    <option value="Toxoide Tetánico">Toxoide Tetánico</option>
+                                    <option value="">Seleccione el biológico recibido...</option>
+                                    {inventarioMinisterio.map((item) => (
+                                        <option key={item.id_ministerio} value={item.id_ministerio}>
+                                            {item.vacuna} - {item.lote} ({item.disponible} disp.)
+                                        </option>
+                                    ))}
                                 </select>
                             </div>
 
@@ -158,7 +302,7 @@ export default function DistribucionRegional({ onNavigate }) {
                                     type="text"
                                     id="loteVacuna"
                                     className="info-input"
-                                    placeholder="Ej: LOTE-ENV-8849"
+                                    placeholder="Se autocompleta al elegir el lote"
                                     value={formData.loteVacuna}
                                     onChange={handleChange}
                                     required
@@ -184,8 +328,8 @@ export default function DistribucionRegional({ onNavigate }) {
                         {/* Botones de Acción */}
                         <div className="form-acciones">
                             <button type="button" onClick={handleReset} className="btn btn-limpiar">Limpiar</button>
-                            <button type="submit" className="btn btn-enviar">
-                                <i className="fa-solid fa-share-nodes"></i> Distribuir a Centro
+                            <button type="submit" className="btn btn-enviar" disabled={enviando}>
+                                <i className="fa-solid fa-share-nodes"></i> {enviando ? 'Distribuyendo...' : 'Distribuir a Centro'}
                             </button>
                         </div>
 

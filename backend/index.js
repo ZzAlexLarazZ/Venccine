@@ -14,6 +14,7 @@ const parroquiaRoutes = require('./src/routes/parroquiaRoutes');
 const subregionRoutes = require('./src/routes/subregionRoutes');
 const usuarioRoutes = require('./src/routes/usuarioRoutes');
 const vacunaRoutes = require('./src/routes/vacunaRoutes');
+const solicitudRoutes = require('./src/routes/solicitudRoutes');
 
 const app = express();
 app.use(cors());
@@ -31,6 +32,7 @@ app.use('/api/parroquias', parroquiaRoutes);
 app.use('/api/subregiones', subregionRoutes);
 app.use('/api/usuarios', usuarioRoutes);
 app.use('/api/vacunas', vacunaRoutes);
+app.use('/api/solicitudes', solicitudRoutes);
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {

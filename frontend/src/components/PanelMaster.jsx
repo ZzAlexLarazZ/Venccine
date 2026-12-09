@@ -1,16 +1,123 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import Swal from 'sweetalert2';
 import './PanelMaster.css';
+
+const API_URL = 'http://localhost:3000/api';
 
 export default function PanelMaster({ onNavigate }) {
     const [busqueda, setBusqueda] = useState('');
+    const [centros, setCentros] = useState([]);
+    const [kpis, setKpis] = useState({
+        registrados: 0,
+        alDia: 0,
+        pendientes: 0
+    });
+    const [cargando, setCargando] = useState(true);
 
-    const handleConsultar = (e) => {
+    // Cargar métricas y centros de salud desde MySQL al abrir el panel
+    useEffect(() => {
+        const cargarDatosPanel = async () => {
+            try {
+                const [resCentros, resPersonas, resDosis] = await Promise.all([
+                    fetch(`${API_URL}/centros`),
+                    fetch(`${API_URL}/personas`),
+                    fetch(`${API_URL}/dosis`)
+                ]);
+
+                const dataCentros = resCentros.ok ? await resCentros.json() : [];
+                const dataPersonas = resPersonas.ok ? await resPersonas.json() : [];
+                const dataDosis = resDosis.ok ? await resDosis.json() : [];
+
+                setCentros(Array.isArray(dataCentros) ? dataCentros : []);
+
+                // Calcular KPIs reales a partir de personas y dosis registradas
+                const totalRegistrados = Array.isArray(dataPersonas) ? dataPersonas.length : 0;
+                const personasVacunadas = Array.isArray(dataDosis)
+                    ? new Set(dataDosis.map((d) => d.id_persona)).size
+                    : 0;
+                const totalPendientes = Math.max(0, totalRegistrados - personasVacunadas);
+
+                setKpis({
+                    registrados: totalRegistrados,
+                    alDia: personasVacunadas,
+                    pendientes: totalPendientes
+                });
+            } catch (error) {
+                console.error('Error conectando con el backend:', error);
+            } finally {
+                setCargando(false);
+            }
+        };
+
+        cargarDatosPanel();
+    }, []);
+
+// Consultar paciente real por cédula en /api/personas/:cedula
+    const handleConsultar = async (e) => {
         e.preventDefault();
-        alert(`Consultando expediente nacional para la cédula: ${busqueda}`);
+        const cedulaLimpia = busqueda.trim();
+
+        if (!cedulaLimpia) {
+            Swal.fire('Campo vacío', 'Ingresa una cédula para consultar el expediente.', 'warning');
+            return;
+        }
+
+        try {
+            const respuesta = await fetch(`${API_URL}/personas/${encodeURIComponent(cedulaLimpia)}`);
+
+            if (respuesta.status === 404) {
+                Swal.fire(
+                    'No encontrado',
+                    `No existe ningún paciente registrado con la cédula ${cedulaLimpia}.`,
+                    'info'
+                );
+                return;
+            }
+
+            if (!respuesta.ok) {
+                throw new Error('Error en la consulta');
+            }
+
+            const paciente = await respuesta.json();
+
+            const nombreCompleto = [
+                paciente.primer_nombre,
+                paciente.segundo_nombre,
+                paciente.primer_apellido,
+                paciente.segundo_apellido
+            ]
+                .filter(Boolean)
+                .join(' ');
+
+            const fechaNac = paciente.fecha_nacimiento
+                ? new Date(paciente.fecha_nacimiento).toLocaleDateString('es-VE')
+                : 'No registrada';
+
+            Swal.fire({
+                title: 'Expediente Nacional Encontrado',
+                html: `
+                    <div style="text-align: left; line-height: 1.7;">
+                        <p><strong>Paciente:</strong> ${nombreCompleto || 'Sin nombre'}</p>
+                        <p><strong>Cédula:</strong> ${paciente.cedula}</p>
+                        <p><strong>Fecha de Nacimiento:</strong> ${fechaNac}</p>
+                        <p><strong>Teléfono:</strong> ${paciente.telefono || 'No registrado'}</p>
+                        <p><strong>Correo:</strong> ${paciente.correo || 'No registrado'}</p>
+                    </div>
+                `,
+                icon: 'success',
+                confirmButtonText: 'Cerrar'
+            });
+        } catch (error) {
+            Swal.fire(
+                'Error de conexión',
+                'No se pudo conectar con el servidor. Verifica que el backend esté encendido en el puerto 3000.',
+                'error'
+            );
+        }
     };
 
     const irA = (e, vista) => {
-        e.preventDefault(); // Evita que el navegador recargue la página
+        e.preventDefault();
         if (onNavigate) onNavigate(vista);
     };
 
@@ -65,17 +172,23 @@ export default function PanelMaster({ onNavigate }) {
                 <section className="kpi-container">
                     <div className="kpi-card">
                         <div className="kpi-label">Pacientes Registrados</div>
-                        <div className="kpi-number">1,245,890</div>
+                        <div className="kpi-number">
+                            {cargando ? '...' : kpis.registrados.toLocaleString('es-VE')}
+                        </div>
                     </div>
 
                     <div className="kpi-card up-to-date">
                         <div className="kpi-label">Pacientes al Día</div>
-                        <div className="kpi-number">982,140</div>
+                        <div className="kpi-number">
+                            {cargando ? '...' : kpis.alDia.toLocaleString('es-VE')}
+                        </div>
                     </div>
 
                     <div className="kpi-card pending">
                         <div className="kpi-label">Vacunas Pendientes</div>
-                        <div className="kpi-number">263,750</div>
+                        <div className="kpi-number">
+                            {cargando ? '...' : kpis.pendientes.toLocaleString('es-VE')}
+                        </div>
                     </div>
                 </section>
 
@@ -98,70 +211,40 @@ export default function PanelMaster({ onNavigate }) {
                                 </tr>
                             </thead>
                             <tbody>
-                                <tr>
-                                    <td>IVNP-001</td>
-                                    <td><strong>Instituto de Vacunación Nacional Panconqueso (IVNP)</strong></td>
-                                    <td>Dr. Guillermo Parra</td>
-                                    <td>Distrito Capital</td>
-                                    <td>Caracas</td>
-                                    <td><span className="status-badge status-active">Operativo</span></td>
-                                </tr>
-                                <tr>
-                                    <td>FS-002</td>
-                                    <td><strong>Centro Clínico Fénix Salud</strong></td>
-                                    <td>Dr. Alberto Canorea</td>
-                                    <td>Distrito Capital</td>
-                                    <td>San Bernardino</td>
-                                    <td><span className="status-badge status-active">Operativo</span></td>
-                                </tr>
-                                <tr>
-                                    <td>HUC-003</td>
-                                    <td>Hospital Universitario de Caracas</td>
-                                    <td>Dra. Beatriz Villasmil</td>
-                                    <td>Distrito Capital</td>
-                                    <td>Libertador</td>
-                                    <td><span className="status-badge status-active">Operativo</span></td>
-                                </tr>
-                                <tr>
-                                    <td>HJM-004</td>
-                                    <td>Hospital José María Vargas</td>
-                                    <td>Dr. Carlos Sequera</td>
-                                    <td>La Guaira</td>
-                                    <td>Vargas</td>
-                                    <td><span className="status-badge status-active">Operativo</span></td>
-                                </tr>
-                                <tr>
-                                    <td>CDI-005</td>
-                                    <td>CDI Alberto Granado</td>
-                                    <td>Dra. Rosaura Infante</td>
-                                    <td>Guárico</td>
-                                    <td>San Juan de los Morros</td>
-                                    <td><span className="status-badge status-active">Operativo</span></td>
-                                </tr>
-                                <tr>
-                                    <td>CHET-006</td>
-                                    <td>Ciudad Hospitalaria Enrique Tejera</td>
-                                    <td>Dr. Fernando Rivas</td>
-                                    <td>Carabobo</td>
-                                    <td>Valencia</td>
-                                    <td><span className="status-badge status-active">Operativo</span></td>
-                                </tr>
-                                <tr>
-                                    <td>HOM-007</td>
-                                    <td>Hospital Central de Maracay</td>
-                                    <td>Dra. Patricia Ledezma</td>
-                                    <td>Aragua</td>
-                                    <td>Girardot</td>
-                                    <td><span className="status-badge status-active">Operativo</span></td>
-                                </tr>
-                                <tr>
-                                    <td>HUM-008</td>
-                                    <td>Hospital Universitario de Maracaibo</td>
-                                    <td>Dr. Javier Finol</td>
-                                    <td>Zulia</td>
-                                    <td>Maracaibo</td>
-                                    <td><span className="status-badge status-active">Operativo</span></td>
-                                </tr>
+                                {cargando ? (
+                                    <tr>
+                                        <td colSpan="6" style={{ textAlign: 'center', padding: '1.5rem' }}>
+                                            Cargando centros de salud desde la base de datos...
+                                        </td>
+                                    </tr>
+                                ) : centros.length === 0 ? (
+                                    <tr>
+                                        <td colSpan="6" style={{ textAlign: 'center', padding: '1.5rem' }}>
+                                            No hay centros de salud registrados todavía en la base de datos.
+                                        </td>
+                                    </tr>
+                                ) : (
+                                    centros.map((centro) => (
+                                        <tr key={centro.id_centro}>
+                                            <td>
+                                                {centro.codigo || `CEN-${String(centro.id_centro).padStart(3, '0')}`}
+                                            </td>
+                                            <td>
+                                                <strong>{centro.nombre}</strong>
+                                            </td>
+                                            <td>
+                                                {centro.director || centro.responsable || centro.encargado || 'Director Asignado'}
+                                            </td>
+                                            <td>{centro.estado || 'No especificado'}</td>
+                                            <td>{centro.municipio || centro.parroquia || 'No especificado'}</td>
+                                            <td>
+                                                <span className="status-badge status-active">
+                                                    {centro.estatus || 'Operativo'}
+                                                </span>
+                                            </td>
+                                        </tr>
+                                    ))
+                                )}
                             </tbody>
                         </table>
                     </div>

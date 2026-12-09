@@ -1,45 +1,210 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import Swal from 'sweetalert2';
 import './RegistroVacunacion.css';
 
+const API_URL = 'http://localhost:3000/api';
+
 export default function RegistroVacunacion({ onNavigate }) {
-    const initialState = {
-        cedulaPaciente: '',
+    const hoyISO = new Date().toISOString().split('T')[0];
+
+    const estadoInicial = {
+        cedula: '',
         nombrePaciente: '',
-        nombreVacuna: '',
-        dosis: '1ra Dosis',
-        loteVacuna: '',
-        fechaAplicacion: '',
-        centroSalud: '',
-        vacunador: '',
-        observacionesVacuna: ''
+        idVacuna: '',
+        numeroDosis: '1',
+        lote: '',
+        fecha: hoyISO,
+        centroNombre: '',
+        responsable: '',
+        observaciones: ''
     };
 
-    const [formData, setFormData] = useState(initialState);
+    const [formData, setFormData] = useState(estadoInicial);
+    const [pacienteEncontrado, setPacienteEncontrado] = useState(null);
+    const [vacunas, setVacunas] = useState([]);
+    const [centros, setCentros] = useState([]);
+    const [guardando, setGuardando] = useState(false);
+
+    useEffect(() => {
+        const cargarCatalogos = async () => {
+            try {
+                const [resVacunas, resCentros] = await Promise.allSettled([
+                    fetch(`${API_URL}/vacunas`),
+                    fetch(`${API_URL}/centros`)
+                ]);
+
+                if (resVacunas.status === 'fulfilled' && resVacunas.value.ok) {
+                    const dataVac = await resVacunas.value.json();
+                    if (Array.isArray(dataVac)) {
+                        setVacunas(dataVac);
+                        if (dataVac.length > 0) {
+                            const primerId = dataVac[0].id_vacunas || dataVac[0].id_vacuna;
+                            setFormData((prev) => ({ ...prev, idVacuna: String(primerId) }));
+                        }
+                    }
+                }
+
+                if (resCentros.status === 'fulfilled' && resCentros.value.ok) {
+                    const dataCen = await resCentros.value.json();
+                    if (Array.isArray(dataCen)) {
+                        setCentros(dataCen);
+                        if (dataCen.length > 0 && dataCen[0].nombre) {
+                            setFormData((prev) => ({ ...prev, centroNombre: dataCen[0].nombre }));
+                        }
+                    }
+                }
+            } catch (error) {
+                console.error('Error cargando catálogos de vacunación:', error);
+            }
+        };
+
+        cargarCatalogos();
+    }, []);
+
+    const buscarPaciente = async (cedulaRaw) => {
+        const cedulaLimpia = cedulaRaw.trim();
+        if (!cedulaLimpia) {
+            setPacienteEncontrado(null);
+            return null;
+        }
+
+        try {
+            const resp = await fetch(`${API_URL}/personas/${encodeURIComponent(cedulaLimpia)}`);
+            if (!resp.ok) {
+                setPacienteEncontrado(null);
+                return null;
+            }
+
+            const persona = await resp.json();
+            const nombreCompleto = [
+                persona.primer_nombre,
+                persona.segundo_nombre,
+                persona.primer_apellido,
+                persona.segundo_apellido
+            ]
+                .filter(Boolean)
+                .map((s) => String(s).trim())
+                .join(' ');
+
+            setPacienteEncontrado(persona);
+            setFormData((prev) => ({
+                ...prev,
+                cedula: persona.cedula || cedulaLimpia,
+                nombrePaciente: nombreCompleto || prev.nombrePaciente
+            }));
+
+            return persona;
+        } catch (error) {
+            console.error('Error buscando paciente:', error);
+            return null;
+        }
+    };
 
     const handleChange = (e) => {
         const { id, value } = e.target;
+        if (id === 'cedula') {
+            setPacienteEncontrado(null);
+        }
         setFormData((prev) => ({ ...prev, [id]: value }));
     };
 
     const handleReset = () => {
-        setFormData(initialState);
+        setFormData({
+            ...estadoInicial,
+            idVacuna: vacunas.length > 0 ? String(vacunas[0].id_vacunas || vacunas[0].id_vacuna) : '',
+            centroNombre: centros.length > 0 ? centros[0].nombre : ''
+        });
+        setPacienteEncontrado(null);
     };
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
-        alert(`¡Dosis de ${formData.nombreVacuna} (${formData.dosis}) registrada exitosamente para ${formData.nombrePaciente}!`);
+        setGuardando(true);
+
+        try {
+            const persona = pacienteEncontrado || (await buscarPaciente(formData.cedula));
+            if (!persona || !persona.id_persona) {
+                Swal.fire(
+                    'Paciente no registrado',
+                    `No se encontró ningún paciente con la cédula "${formData.cedula.trim()}". Regístralo primero en "Nuevo Paciente".`,
+                    'warning'
+                );
+                setGuardando(false);
+                return;
+            }
+
+            const vacunaObj = vacunas.find(
+                (v) => String(v.id_vacunas || v.id_vacuna) === String(formData.idVacuna)
+            );
+            if (!vacunaObj) {
+                Swal.fire('Vacuna requerida', 'Selecciona una vacuna válida de la lista.', 'warning');
+                setGuardando(false);
+                return;
+            }
+
+            const centroObj = centros.find(
+                (c) => c.nombre.trim().toLowerCase() === formData.centroNombre.trim().toLowerCase()
+            ) || centros[0];
+
+            if (!centroObj || !centroObj.id_centro) {
+                Swal.fire(
+                    'Centro no válido',
+                    'Selecciona un centro de salud registrado en la base de datos.',
+                    'warning'
+                );
+                setGuardando(false);
+                return;
+            }
+
+            const idVacunaReal = Number(vacunaObj.id_vacunas || vacunaObj.id_vacuna);
+            const nombreVacunaReal = vacunaObj.nombre || vacunaObj.nombre_vacuna;
+
+            const payload = {
+                id_persona: Number(persona.id_persona),
+                id_vacunas: idVacunaReal,
+                numero_dosis: Number(formData.numeroDosis) || 1,
+                vacuna_aplicada: nombreVacunaReal,
+                lote: formData.lote.trim(),
+                fecha: formData.fecha,
+                id_centro: Number(centroObj.id_centro),
+                responsable: formData.responsable.trim() || null,
+                observaciones: formData.observaciones.trim() || null
+            };
+
+            const respuesta = await fetch(`${API_URL}/dosis`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!respuesta.ok) {
+                const errData = await respuesta.json().catch(() => ({}));
+                throw new Error(errData.error || errData.mensaje || 'Error al registrar la dosis');
+            }
+
+            await Swal.fire({
+                title: '¡Dosis Registrada!',
+                text: `Se registró la dosis #${payload.numero_dosis} de ${nombreVacunaReal} para ${formData.nombrePaciente}.`,
+                icon: 'success',
+                confirmButtonText: 'Aceptar'
+            });
+
+            handleReset();
+        } catch (error) {
+            Swal.fire('Error al registrar dosis', error.message, 'error');
+        } finally {
+            setGuardando(false);
+        }
     };
 
     const irA = (e, vista) => {
         e.preventDefault();
-        if (onNavigate) {
-            onNavigate(vista);
-        }
+        if (onNavigate) onNavigate(vista);
     };
 
     return (
         <div className="registro-vacunacion-root">
-            {/* Cabecera Institucional Unificada */}
+            {/* Cabecera Institucional */}
             <header className="teta">
                 <i className="fa-solid fa-pills izq"></i>
                 <h1>Venccine</h1>
@@ -64,157 +229,166 @@ export default function RegistroVacunacion({ onNavigate }) {
                 <a href="#login" onClick={(e) => irA(e, 'login')} style={{ color: '#dc2626' }}>Acceso / Salir</a>
             </nav>
 
-            {/* Contenedor Principal del Formulario */}
-            <main className="contenedor seccion-formulario">
-                <div className="tarjeta-form">
+            <div className="titulo">
+                <h1>Registro de Aplicación de Vacuna</h1>
+            </div>
 
-                    <div className="form-header">
-                        <h2><i className="fa-solid fa-syringe" style={{ color: 'var(--primary)' }}></i> Registro de Dosis de Vacunación</h2>
-                        <p>Asigna la aplicación de una vacuna a un paciente registrado en el sistema nacional.</p>
+            <main className="container">
+                <form onSubmit={handleSubmit}>
+                    {/* Datos del Paciente */}
+                    <h2><i className="fa-solid fa-user-check" style={{ color: 'var(--primary)' }}></i> Identificación del Paciente</h2>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem' }}>
+                        <div className="info-group">
+                            <label htmlFor="cedula" className="info-label">Cédula de Identidad</label>
+                            <input
+                                type="text"
+                                id="cedula"
+                                className="info-input"
+                                value={formData.cedula}
+                                onChange={handleChange}
+                                onBlur={(e) => buscarPaciente(e.target.value)}
+                                placeholder="Ej: V-29841205"
+                                required
+                            />
+                        </div>
+
+                        <div className="info-group">
+                            <label htmlFor="nombrePaciente" className="info-label">Nombre del Paciente</label>
+                            <input
+                                type="text"
+                                id="nombrePaciente"
+                                className="info-input"
+                                value={formData.nombrePaciente}
+                                onChange={handleChange}
+                                placeholder="Se autocompleta al ingresar la cédula"
+                                required
+                            />
+                        </div>
                     </div>
 
-                    <form onSubmit={handleSubmit}>
+                    {/* Datos del Biológico */}
+                    <h2 style={{ marginTop: '1.5rem' }}><i className="fa-solid fa-syringe" style={{ color: 'var(--primary)' }}></i> Detalles del Biológico</h2>
 
-                        {/* 1. Datos del Paciente */}
-                        <div className="subtitulo-seccion">Datos del Paciente</div>
-                        <div className="grid-formulario">
-                            <div className="grupo-campo">
-                                <label htmlFor="cedulaPaciente">Cédula de Identidad</label>
-                                <input
-                                    type="text"
-                                    id="cedulaPaciente"
-                                    value={formData.cedulaPaciente}
-                                    onChange={handleChange}
-                                    placeholder="Ej: V-28123456"
-                                    required
-                                />
-                            </div>
-
-                            <div className="grupo-campo">
-                                <label htmlFor="nombrePaciente">Nombre y Apellido del Paciente</label>
-                                <input
-                                    type="text"
-                                    id="nombrePaciente"
-                                    value={formData.nombrePaciente}
-                                    onChange={handleChange}
-                                    placeholder="Ej: Juan Pérez"
-                                    required
-                                />
-                            </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem' }}>
+                        <div className="info-group">
+                            <label htmlFor="idVacuna" className="info-label">Vacuna / Biológico</label>
+                            <select
+                                id="idVacuna"
+                                className="info-input"
+                                value={formData.idVacuna}
+                                onChange={handleChange}
+                                required
+                            >
+                                <option value="">Seleccione la vacuna...</option>
+                                {vacunas.map((v) => {
+                                    const idVal = v.id_vacunas || v.id_vacuna;
+                                    return (
+                                        <option key={idVal} value={idVal}>
+                                            {v.nombre || v.nombre_vacuna}
+                                        </option>
+                                    );
+                                })}
+                            </select>
                         </div>
 
-                        {/* 2. Información del Biológico */}
-                        <div className="subtitulo-seccion">Detalles del Biológico / Vacuna</div>
-                        <div className="grid-formulario">
-                            <div className="grupo-campo">
-                                <label htmlFor="nombreVacuna">Vacuna Aplicada</label>
-                                <select
-                                    id="nombreVacuna"
-                                    value={formData.nombreVacuna}
-                                    onChange={handleChange}
-                                    required
-                                >
-                                    <option value="">Seleccione una vacuna...</option>
-                                    <option value="COVID-19">COVID-19</option>
-                                    <option value="Fiebre Amarilla">Fiebre Amarilla</option>
-                                    <option value="Hepatitis B">Hepatitis B</option>
-                                    <option value="Toxoide Tetánico">Toxoide Tetánico</option>
-                                    <option value="Influenza Estacional">Influenza Estacional</option>
-                                    <option value="Polio">Poliomielitis (IPV)</option>
-                                    <option value="Pentavalente">Pentavalente</option>
-                                    <option value="BCG">BCG (Tuberculosis)</option>
-                                </select>
-                            </div>
-
-                            <div className="grupo-campo">
-                                <label htmlFor="dosis">Número de Dosis</label>
-                                <select
-                                    id="dosis"
-                                    value={formData.dosis}
-                                    onChange={handleChange}
-                                    required
-                                >
-                                    <option value="1ra Dosis">1ra Dosis</option>
-                                    <option value="2da Dosis">2da Dosis</option>
-                                    <option value="3ra Dosis">3ra Dosis</option>
-                                    <option value="Dosis de Refuerzo">Dosis de Refuerzo</option>
-                                    <option value="Dosis Única">Dosis Única</option>
-                                </select>
-                            </div>
-
-                            <div className="grupo-campo">
-                                <label htmlFor="loteVacuna">Número de Lote</label>
-                                <input
-                                    type="text"
-                                    id="loteVacuna"
-                                    value={formData.loteVacuna}
-                                    onChange={handleChange}
-                                    placeholder="Ej: LT-94820-B"
-                                    required
-                                />
-                            </div>
-
-                            <div className="grupo-campo">
-                                <label htmlFor="fechaAplicacion">Fecha de Aplicación</label>
-                                <input
-                                    type="date"
-                                    id="fechaAplicacion"
-                                    value={formData.fechaAplicacion}
-                                    onChange={handleChange}
-                                    required
-                                />
-                            </div>
+                        <div className="info-group">
+                            <label htmlFor="numeroDosis" className="info-label">Número de Dosis</label>
+                            <select
+                                id="numeroDosis"
+                                className="info-input"
+                                value={formData.numeroDosis}
+                                onChange={handleChange}
+                                required
+                            >
+                                <option value="1">1ra Dosis</option>
+                                <option value="2">2da Dosis</option>
+                                <option value="3">3ra Dosis</option>
+                                <option value="4">Refuerzo (4ta Dosis)</option>
+                            </select>
                         </div>
 
-                        {/* 3. Centro de Salud y Personal Responsable */}
-                        <div className="subtitulo-seccion">Punto de Atención y Responsables</div>
-                        <div className="grid-formulario">
-                            <div className="grupo-campo">
-                                <label htmlFor="centroSalud">Centro de Salud Aplicador</label>
-                                <input
-                                    type="text"
-                                    id="centroSalud"
-                                    value={formData.centroSalud}
-                                    onChange={handleChange}
-                                    placeholder="Ej: Centro Clínico Fénix Salud"
-                                    required
-                                />
-                            </div>
-
-                            <div className="grupo-campo">
-                                <label htmlFor="vacunador">Personal Responsable (Enfermero/a)</label>
-                                <input
-                                    type="text"
-                                    id="vacunador"
-                                    value={formData.vacunador}
-                                    onChange={handleChange}
-                                    placeholder="Ej: Lic. Elena Morales"
-                                    required
-                                />
-                            </div>
-
-                            <div className="grupo-campo col-completa">
-                                <label htmlFor="observacionesVacuna">Observaciones o Reacciones Inmediatas</label>
-                                <textarea
-                                    id="observacionesVacuna"
-                                    value={formData.observacionesVacuna}
-                                    onChange={handleChange}
-                                    placeholder="Indicar si hubo alguna reacción adversa tras la administración o nota para el siguiente refuerzo."
-                                ></textarea>
-                            </div>
+                        <div className="info-group">
+                            <label htmlFor="lote" className="info-label">Número de Lote</label>
+                            <input
+                                type="text"
+                                id="lote"
+                                className="info-input"
+                                value={formData.lote}
+                                onChange={handleChange}
+                                placeholder="Ej: LOTE-ENV-1000"
+                                required
+                            />
                         </div>
 
-                        {/* Botones de Acción */}
-                        <div className="form-acciones">
-                            <button type="button" onClick={handleReset} className="btn btn-cancelar">Restablecer</button>
-                            <button type="submit" className="btn btn-primario">
-                                <i className="fa-solid fa-check"></i> Registrar Vacunación
-                            </button>
+                        <div className="info-group">
+                            <label htmlFor="fecha" className="info-label">Fecha de Aplicación</label>
+                            <input
+                                type="date"
+                                id="fecha"
+                                className="info-input"
+                                value={formData.fecha}
+                                onChange={handleChange}
+                                required
+                            />
+                        </div>
+                    </div>
+
+                    {/* Punto de Atención y Responsables */}
+                    <h2 style={{ marginTop: '1.5rem' }}><i className="fa-solid fa-hospital-user" style={{ color: 'var(--primary)' }}></i> Punto de Atención y Responsables</h2>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem' }}>
+                        <div className="info-group">
+                            <label htmlFor="centroNombre" className="info-label">Centro de Salud Aplicador</label>
+                            <input
+                                type="text"
+                                id="centroNombre"
+                                list="lista-centros-dosis"
+                                className="info-input"
+                                value={formData.centroNombre}
+                                onChange={handleChange}
+                                placeholder="Seleccione o escriba el centro..."
+                                required
+                            />
+                            <datalist id="lista-centros-dosis">
+                                {centros.map((c) => (
+                                    <option key={c.id_centro} value={c.nombre} />
+                                ))}
+                            </datalist>
                         </div>
 
-                    </form>
+                        <div className="info-group">
+                            <label htmlFor="responsable" className="info-label">Personal Responsable (Enfermero/a)</label>
+                            <input
+                                type="text"
+                                id="responsable"
+                                className="info-input"
+                                value={formData.responsable}
+                                onChange={handleChange}
+                                placeholder="Ej: Lic. Eloyna Blanco"
+                                required
+                            />
+                        </div>
+                    </div>
 
-                </div>
+                    <div className="info-group">
+                        <label htmlFor="observaciones" className="info-label">Observaciones o Reacciones Inmediatas</label>
+                        <textarea
+                            id="observaciones"
+                            className="info-textarea"
+                            value={formData.observaciones}
+                            onChange={handleChange}
+                            placeholder="Sin reacciones adversas inmediatas..."
+                        ></textarea>
+                    </div>
+
+                    <div className="form-acciones">
+                        <button type="button" onClick={handleReset} className="btn btn-limpiar">Restablecer</button>
+                        <button type="submit" className="btn btn-enviar" disabled={guardando}>
+                            <i className="fa-solid fa-check"></i> {guardando ? 'Registrando...' : 'Registrar Vacunación'}
+                        </button>
+                    </div>
+                </form>
             </main>
         </div>
     );

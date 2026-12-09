@@ -1,48 +1,84 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import './CertificadosPublicos.css';
+
+const API_URL = 'http://localhost:3000/api';
 
 export default function CertificadosPublicos({ onNavigate }) {
     const [busqueda, setBusqueda] = useState('');
+    const [certificados, setCertificados] = useState([]);
+    const [cargando, setCargando] = useState(true);
 
-    // Lista de certificados precargados
-    const certificados = [
-        {
-            id: 1,
-            estado: 'valido',
-            codigo: '#CM-2026-104',
-            nombre: 'Andrea Paola Rivas',
-            cedula: 'V-28.112.405',
-            tipo: 'Conducir (Vial 2do Grado)',
-            emision: '10/10/2026'
-        },
-        {
-            id: 2,
-            estado: 'vencido',
-            codigo: '#CM-2025-882',
-            nombre: 'José Gregorio Silva',
-            cedula: 'V-19.340.910',
-            tipo: 'Manipulación de Alimentos',
-            emision: '02/03/2025'
-        },
-        {
-            id: 3,
-            estado: 'valido',
-            codigo: '#CM-2026-319',
-            nombre: 'Mariana Del Valle Cruz',
-            cedula: 'V-30.455.120',
-            tipo: 'Salud Escolar / Deportivo',
-            emision: '18/10/2026'
-        }
-    ];
+    useEffect(() => {
+        const cargarCertificados = async () => {
+            try {
+                const respuesta = await fetch(`${API_URL}/certificados`);
+                if (!respuesta.ok) throw new Error('Error al obtener certificados');
+
+                const data = await respuesta.json();
+                const lista = Array.isArray(data) ? data : [];
+
+                const formateados = lista.map((item, index) => {
+                    // Armar nombre completo contemplando las columnas de tu tabla persona
+                    const nombrePersona = [
+                        item.primer_nombre,
+                        item.segundo_nombre,
+                        item.primer_apellido,
+                        item.segundo_apellido
+                    ]
+                        .filter(Boolean)
+                        .map((parte) => String(parte).trim())
+                        .join(' ');
+
+                    // Determinar si está válido o vencido
+                    let estadoCalc = 'valido';
+                    if (item.estado) {
+                        estadoCalc = item.estado.toLowerCase().includes('vencid') ? 'vencido' : 'valido';
+                    } else if (item.estatus) {
+                        estadoCalc = item.estatus.toLowerCase().includes('vencid') ? 'vencido' : 'valido';
+                    } else if (item.fecha_vencimiento) {
+                        estadoCalc = new Date(item.fecha_vencimiento) < new Date() ? 'vencido' : 'valido';
+                    }
+
+                    // Formatear fecha de emisión
+                    const fechaRaw = item.fecha_emision || item.emision || item.fecha;
+                    const emisionFormateada = fechaRaw
+                        ? new Date(fechaRaw).toLocaleDateString('es-VE')
+                        : 'No registrada';
+
+                    return {
+                        ...item,
+                        id: item.id_certificado || item.id || index + 1,
+                        estado: estadoCalc,
+                        codigo: item.codigo || item.codigo_certificado || `#CM-${String(item.id_certificado || index + 1).padStart(4, '0')}`,
+                        nombre: nombrePersona || item.nombre || item.paciente || 'Paciente Registrado',
+                        cedula: item.cedula || 'Sin cédula',
+                        tipo: item.tipo || item.tipo_certificado || item.nombre_vacuna || 'Certificado de Vacunación',
+                        emision: emisionFormateada
+                    };
+                });
+
+                setCertificados(formateados);
+            } catch (error) {
+                console.error('Error cargando certificados:', error);
+            } finally {
+                setCargando(false);
+            }
+        };
+
+        cargarCertificados();
+    }, []);
 
     // Filtrado de certificados en tiempo real basado en el buscador
-    const certificadosFiltrados = certificados.filter(cert => {
+    const certificadosFiltrados = certificados.filter((cert) => {
         const texto = `${cert.nombre} ${cert.cedula} ${cert.codigo} ${cert.tipo}`.toLowerCase();
         return texto.includes(busqueda.toLowerCase().trim());
     });
 
-    const irA = (e, vista) => {
+    const irA = (e, vista, certificadoSeleccionado = null) => {
         e.preventDefault();
+        if (certificadoSeleccionado) {
+            localStorage.setItem('certificadoSeleccionado', JSON.stringify(certificadoSeleccionado));
+        }
         if (onNavigate) {
             onNavigate(vista);
         }
@@ -101,7 +137,11 @@ export default function CertificadosPublicos({ onNavigate }) {
                 {/* Cuadrícula de Tarjetas */}
                 <section className="seccion-certificados">
                     <div className="grid-tarjetas">
-                        {certificadosFiltrados.length > 0 ? (
+                        {cargando ? (
+                            <p style={{ gridColumn: '1 / -1', textAlign: 'center', color: 'var(--gray)', padding: '2rem' }}>
+                                Cargando certificados desde la base de datos...
+                            </p>
+                        ) : certificadosFiltrados.length > 0 ? (
                             certificadosFiltrados.map((cert) => (
                                 <article className="tarjeta-certificado" key={cert.id}>
                                     <div className="tarjeta-encabezado">
@@ -117,7 +157,7 @@ export default function CertificadosPublicos({ onNavigate }) {
                                     <div className="tarjeta-acciones">
                                         <a
                                             href="#detalle"
-                                            onClick={(e) => irA(e, 'detalle-certificado.html')}
+                                            onClick={(e) => irA(e, 'detalle-certificado.html', cert)}
                                             className="btn btn-secundario"
                                         >
                                             Ver Comprobante

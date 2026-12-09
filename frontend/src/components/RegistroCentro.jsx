@@ -1,46 +1,192 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import Swal from 'sweetalert2';
 import './RegistroCentro.css';
 
+const API_URL = 'http://localhost:3000/api';
+
 export default function RegistroCentro({ onNavigate }) {
-    // Estado para los campos del formulario
-    const [formData, setFormData] = useState({
-        nombreCentro: '',
-        rifCentro: '',
-        telefonoMaster: '',
-        emergencias: '',
-        asistenteVirtual: '',
+    const estadoInicial = {
+        nombre: '',
+        rif: '',
+        numeroContacto: '',
+        numeroEmergencia: '',
+        whatsapp: '',
         gerente: '',
-        dirMedico: '',
-        dirComercial: '',
-        dirLegal: '',
-        sedePrincipal: '',
-        otrasSedes: ''
-    });
-
-    // Estado para las previsualizaciones de las imágenes
-    const [previews, setPreviews] = useState({
-        fileExt: 'fuera1.jpeg',
-        fileInt: 'dentro.jpg',
-        fileLogo: 'logo.webp'
-    });
-
-    const handleChange = (e) => {
-        const { id, value } = e.target;
-        setFormData((prev) => ({ ...prev, [id]: value }));
+        directorMedico: '',
+        directorComercial: '',
+        idEstado: '',
+        idMunicipio: '',
+        idParroquia: '',
+        direccion: '',
+        direccionAlt: ''
     };
 
-    const handleFileChange = (e) => {
-        const { id } = e.target;
-        const file = e.target.files[0];
-        if (file) {
-            const imageUrl = URL.createObjectURL(file);
-            setPreviews((prev) => ({ ...prev, [id]: imageUrl }));
+    const [formData, setFormData] = useState(estadoInicial);
+    const [archivos, setArchivos] = useState({
+        anexo_ext: '',
+        anexo_int: '',
+        logo: ''
+    });
+    const [previews, setPreviews] = useState({
+        anexo_ext: '',
+        anexo_int: '',
+        logo: ''
+    });
+
+    const [estados, setEstados] = useState([]);
+    const [municipios, setMunicipios] = useState([]);
+    const [parroquias, setParroquias] = useState([]);
+    const [centrosLista, setCentrosLista] = useState([]);
+    const [cargando, setCargando] = useState(true);
+    const [guardando, setGuardando] = useState(false);
+
+    const cargarTodo = async () => {
+        setCargando(true);
+        try {
+            const [resCentros, resEstados, resMunicipios, resParroquias] = await Promise.allSettled([
+                fetch(`${API_URL}/centros`),
+                fetch(`${API_URL}/estados`),
+                fetch(`${API_URL}/municipios`),
+                fetch(`${API_URL}/parroquias`)
+            ]);
+
+            if (resCentros.status === 'fulfilled' && resCentros.value.ok) {
+                const data = await resCentros.value.json();
+                if (Array.isArray(data)) setCentrosLista(data);
+            }
+            if (resEstados.status === 'fulfilled' && resEstados.value.ok) {
+                const data = await resEstados.value.json();
+                if (Array.isArray(data)) setEstados(data);
+            }
+            if (resMunicipios.status === 'fulfilled' && resMunicipios.value.ok) {
+                const data = await resMunicipios.value.json();
+                if (Array.isArray(data)) setMunicipios(data);
+            }
+            if (resParroquias.status === 'fulfilled' && resParroquias.value.ok) {
+                const data = await resParroquias.value.json();
+                if (Array.isArray(data)) setParroquias(data);
+            }
+        } catch (error) {
+            console.error('Error cargando catálogos y centros:', error);
+        } finally {
+            setCargando(false);
         }
     };
 
-    const handleSubmit = (e) => {
+    useEffect(() => {
+        cargarTodo();
+    }, []);
+
+    const handleChange = (e) => {
+        const { id, value } = e.target;
+        if (id === 'idEstado') {
+            setFormData((prev) => ({
+                ...prev,
+                idEstado: value,
+                idMunicipio: '',
+                idParroquia: ''
+            }));
+            return;
+        }
+        if (id === 'idMunicipio') {
+            setFormData((prev) => ({
+                ...prev,
+                idMunicipio: value,
+                idParroquia: ''
+            }));
+            return;
+        }
+        setFormData((prev) => ({ ...prev, [id]: value }));
+    };
+
+    const handleFileChange = (e, campo) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+
+        setArchivos((prev) => ({ ...prev, [campo]: file.name }));
+        const urlPreview = URL.createObjectURL(file);
+        setPreviews((prev) => ({ ...prev, [campo]: urlPreview }));
+    };
+
+    const handleReset = () => {
+        setFormData(estadoInicial);
+        setArchivos({ anexo_ext: '', anexo_int: '', logo: '' });
+        setPreviews({ anexo_ext: '', anexo_int: '', logo: '' });
+    };
+
+    const municipiosFiltrados = formData.idEstado
+        ? municipios.filter((m) => String(m.id_estado) === String(formData.idEstado))
+        : municipios;
+
+    const parroquiasFiltradas = formData.idMunicipio
+        ? parroquias.filter((p) => String(p.id_municipio) === String(formData.idMunicipio))
+        : parroquias;
+
+    const handleSubmit = async (e) => {
         e.preventDefault();
-        alert(`¡Centro de salud "${formData.nombreCentro}" registrado con éxito!`);
+
+        const parroquiaId =
+            formData.idParroquia || (parroquias.length > 0 ? parroquias[0].id_parroquia : null);
+
+        if (!parroquiaId) {
+            Swal.fire(
+                'Parroquia requerida',
+                'Selecciona una parroquia válida para ubicar el centro de salud.',
+                'warning'
+            );
+            return;
+        }
+
+        const detallesExtra = [
+            formData.direccionAlt.trim(),
+            formData.numeroContacto ? `Tel: ${formData.numeroContacto.trim()}` : '',
+            formData.whatsapp ? `WA: ${formData.whatsapp.trim()}` : '',
+            formData.directorMedico ? `Dir. Médico: ${formData.directorMedico.trim()}` : '',
+            formData.directorComercial ? `Dir. Comercial: ${formData.directorComercial.trim()}` : ''
+        ]
+            .filter(Boolean)
+            .join(' | ');
+
+        const payload = {
+            nombre: formData.nombre.trim(),
+            rif: formData.rif.trim(),
+            direccion: formData.direccion.trim() || 'Dirección principal registrada',
+            numero_emergencia: (formData.numeroEmergencia || formData.numeroContacto).trim(),
+            gerente: formData.gerente.trim(),
+            direccion_alt: detallesExtra || null,
+            anexo_ext: archivos.anexo_ext || 'fachada_default.jpg',
+            anexo_int: archivos.anexo_int || 'interior_default.jpg',
+            logo: archivos.logo || 'logo_default.png',
+            id_parroquia: Number(parroquiaId)
+        };
+
+        setGuardando(true);
+        try {
+            const respuesta = await fetch(`${API_URL}/centros`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!respuesta.ok) {
+                const errData = await respuesta.json().catch(() => ({}));
+                throw new Error(errData.error || errData.mensaje || 'Error al registrar el centro');
+            }
+
+            await Swal.fire({
+                title: '¡Centro Registrado!',
+                text: `La institución "${payload.nombre}" se guardó correctamente en la base de datos.`,
+                icon: 'success',
+                confirmButtonText: 'Aceptar'
+            });
+
+            handleReset();
+            cargarTodo();
+        } catch (error) {
+            Swal.fire('Error al registrar', error.message, 'error');
+        } finally {
+            setGuardando(false);
+        }
     };
 
     const irA = (e, vista) => {
@@ -50,7 +196,7 @@ export default function RegistroCentro({ onNavigate }) {
 
     return (
         <div className="registro-centro-root">
-            {/* Cabecera Institucional Unificada */}
+            {/* Cabecera Institucional */}
             <header className="teta">
                 <i className="fa-solid fa-pills izq"></i>
                 <h1>Venccine</h1>
@@ -58,7 +204,7 @@ export default function RegistroCentro({ onNavigate }) {
                 <i className="fa-solid fa-pills der"></i>
             </header>
 
-            {/* Barra de Navegación Global Unificada */}
+            {/* Barra de Navegación Global */}
             <nav className="navbar-global">
                 <a href="#certificados" onClick={(e) => irA(e, 'certificados-publicos.html')}>Certificados Públicos</a>
                 <a href="#paciente" onClick={(e) => irA(e, 'registro-paciente.html')}>Nuevo Paciente</a>
@@ -75,262 +221,262 @@ export default function RegistroCentro({ onNavigate }) {
                 <a href="#login" onClick={(e) => irA(e, 'login')} style={{ color: '#dc2626' }}>Acceso / Salir</a>
             </nav>
 
-            {/* Contenedor Principal */}
-            <main className="contenedor-principal">
-                <h1 className="titulo-vista">Registro de Centro de Salud</h1>
+            <div className="titulo">
+                <h1>Registro de Centro de Salud</h1>
+            </div>
 
-                {/* Formulario para agregar un nuevo centro */}
-                <div className="tarjeta-formulario">
-                    <form onSubmit={handleSubmit}>
+            <main className="container">
+                <form onSubmit={handleSubmit}>
+                    {/* Datos de la Institución */}
+                    <h2><i className="fa-solid fa-hospital" style={{ color: 'var(--primary)' }}></i> Datos de la Institución</h2>
 
-                        {/* Bloque 1: Identificación y Contacto */}
-                        <div className="seccion-bloque">
-                            <h2><i className="fa-solid fa-hospital" style={{ color: 'var(--primary)' }}></i> Datos de la Institución</h2>
-                            <hr />
-                            <div className="grid-campos">
-                                <div className="campo">
-                                    <label htmlFor="nombreCentro">Nombre Completo de la Institución</label>
-                                    <input
-                                        type="text"
-                                        id="nombreCentro"
-                                        value={formData.nombreCentro}
-                                        onChange={handleChange}
-                                        placeholder="Ej: Centro Clínico Fénix Salud"
-                                        required
-                                    />
-                                </div>
-
-                                <div className="campo">
-                                    <label htmlFor="rifCentro">Registro Fiscal (RIF)</label>
-                                    <input
-                                        type="text"
-                                        id="rifCentro"
-                                        value={formData.rifCentro}
-                                        onChange={handleChange}
-                                        placeholder="Ej: J-299290548"
-                                        required
-                                    />
-                                </div>
-
-                                <div className="campo">
-                                    <label htmlFor="telefonoMaster">Número de Contacto / Máster</label>
-                                    <input
-                                        type="tel"
-                                        id="telefonoMaster"
-                                        value={formData.telefonoMaster}
-                                        onChange={handleChange}
-                                        placeholder="Ej: 0500-3364901"
-                                        required
-                                    />
-                                </div>
-
-                                <div className="campo">
-                                    <label htmlFor="emergencias">Línea de Emergencias</label>
-                                    <input
-                                        type="tel"
-                                        id="emergencias"
-                                        value={formData.emergencias}
-                                        onChange={handleChange}
-                                        placeholder="Ej: 0212-8202201"
-                                    />
-                                </div>
-
-                                <div className="campo">
-                                    <label htmlFor="asistenteVirtual">WhatsApp / Asistente Virtual</label>
-                                    <input
-                                        type="tel"
-                                        id="asistenteVirtual"
-                                        value={formData.asistenteVirtual}
-                                        onChange={handleChange}
-                                        placeholder="Ej: 0422-6282701"
-                                    />
-                                </div>
-                            </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+                        <div className="info-group">
+                            <label htmlFor="nombre" className="info-label">Nombre Completo de la Institución</label>
+                            <input
+                                type="text"
+                                id="nombre"
+                                className="info-input"
+                                value={formData.nombre}
+                                onChange={handleChange}
+                                placeholder="Ej: Hospital Central Dr. Luis Razetti"
+                                required
+                            />
                         </div>
 
-                        {/* Bloque 2: Directiva y Responsables */}
-                        <div className="seccion-bloque">
-                            <h2><i className="fa-solid fa-user-doctor" style={{ color: 'var(--primary)' }}></i> Directiva y Responsables</h2>
-                            <hr />
-                            <div className="grid-campos">
-                                <div className="campo">
-                                    <label htmlFor="gerente">CEO / Gerente a Cargo</label>
-                                    <input
-                                        type="text"
-                                        id="gerente"
-                                        value={formData.gerente}
-                                        onChange={handleChange}
-                                        placeholder="Ej: Lic. Óscar Díaz Santamaría"
-                                        required
-                                    />
-                                </div>
-
-                                <div className="campo">
-                                    <label htmlFor="dirMedico">Director Médico</label>
-                                    <input
-                                        type="text"
-                                        id="dirMedico"
-                                        value={formData.dirMedico}
-                                        onChange={handleChange}
-                                        placeholder="Ej: Dr. Alberto Canorea"
-                                        required
-                                    />
-                                </div>
-
-                                <div className="campo">
-                                    <label htmlFor="dirComercial">Director Comercial</label>
-                                    <input
-                                        type="text"
-                                        id="dirComercial"
-                                        value={formData.dirComercial}
-                                        onChange={handleChange}
-                                        placeholder="Ej: Dr. Vicenzo Mastrolonardo"
-                                    />
-                                </div>
-
-                                <div className="campo">
-                                    <label htmlFor="dirLegal">Representante Legal</label>
-                                    <input
-                                        type="text"
-                                        id="dirLegal"
-                                        value={formData.dirLegal}
-                                        onChange={handleChange}
-                                        placeholder="Ej: Dr. Andrés Trujillo"
-                                    />
-                                </div>
-                            </div>
+                        <div className="info-group">
+                            <label htmlFor="rif" className="info-label">Registro Fiscal (RIF)</label>
+                            <input
+                                type="text"
+                                id="rif"
+                                className="info-input"
+                                value={formData.rif}
+                                onChange={handleChange}
+                                placeholder="Ej: J-20004589-1"
+                                required
+                            />
                         </div>
 
-                        {/* Bloque 3: Sedes Operativas */}
-                        <div className="seccion-bloque">
-                            <h2><i className="fa-solid fa-map-location-dot" style={{ color: 'var(--primary)' }}></i> Sedes y Ubicaciones</h2>
-                            <hr />
-                            <div className="grid-campos">
-                                <div className="campo col-completa">
-                                    <label htmlFor="sedePrincipal">Sede Principal (Dirección exacta)</label>
-                                    <input
-                                        type="text"
-                                        id="sedePrincipal"
-                                        value={formData.sedePrincipal}
-                                        onChange={handleChange}
-                                        placeholder="Ej: Av. Guaicaipuro con Paramaconi, Edif. Centro Clínico, San Bernardino"
-                                        required
-                                    />
-                                </div>
-
-                                <div className="campo col-completa">
-                                    <label htmlFor="otrasSedes">Otras Sedes o Puntos de Vacunación</label>
-                                    <textarea
-                                        id="otrasSedes"
-                                        value={formData.otrasSedes}
-                                        onChange={handleChange}
-                                        placeholder="Ej: Sede Parque Cristal (Chacao), Vitalia Los Ruices (Calle Los Laboratorios)..."
-                                    ></textarea>
-                                </div>
-                            </div>
+                        <div className="info-group">
+                            <label htmlFor="numeroContacto" className="info-label">Número de Contacto / Máster</label>
+                            <input
+                                type="text"
+                                id="numeroContacto"
+                                className="info-input"
+                                value={formData.numeroContacto}
+                                onChange={handleChange}
+                                placeholder="Ej: 0212-5550101"
+                                required
+                            />
                         </div>
 
-                        {/* Bloque 4: Anexos y Logotipo */}
-                        <div className="seccion-bloque">
-                            <h2><i className="fa-solid fa-camera" style={{ color: 'var(--primary)' }}></i> Anexos y Logotipo Oficial</h2>
-                            <p>Adjunta las imágenes representativas y el logotipo oficial de la institución.</p>
-                            <hr />
-
-                            <div className="grid-anexos">
-                                {/* Casilla 1: Fachada Externa */}
-                                <div className="caja-anexo">
-                                    <i className="fa-solid fa-building icono-upload"></i>
-                                    <div className="titulo-anexo">Fachada Externa</div>
-                                    <span className="texto-ayuda">Vista frontal de la clínica</span>
-                                    <label className="btn-cargar" htmlFor="fileExt">Seleccionar</label>
-                                    <input
-                                        type="file"
-                                        id="fileExt"
-                                        className="input-archivo"
-                                        accept="image/*"
-                                        onChange={handleFileChange}
-                                    />
-                                    <img src={previews.fileExt} alt="Fachada Externa" className="preview-mini" />
-                                </div>
-
-                                {/* Casilla 2: Instalaciones Internas */}
-                                <div className="caja-anexo">
-                                    <i className="fa-solid fa-hospital-user icono-upload"></i>
-                                    <div className="titulo-anexo">Instalaciones Internas</div>
-                                    <span className="texto-ayuda">Sala de espera o triage</span>
-                                    <label className="btn-cargar" htmlFor="fileInt">Seleccionar</label>
-                                    <input
-                                        type="file"
-                                        id="fileInt"
-                                        className="input-archivo"
-                                        accept="image/*"
-                                        onChange={handleFileChange}
-                                    />
-                                    <img src={previews.fileInt} alt="Instalaciones Internas" className="preview-mini" />
-                                </div>
-
-                                {/* Casilla 3: Logotipo Oficial */}
-                                <div className="caja-anexo">
-                                    <i className="fa-solid fa-shield-halved icono-upload" style={{ color: 'var(--success-hover)' }}></i>
-                                    <div className="titulo-anexo">Logotipo Oficial</div>
-                                    <span className="texto-ayuda">Formato PNG o WebP</span>
-                                    <label className="btn-cargar" htmlFor="fileLogo">Seleccionar</label>
-                                    <input
-                                        type="file"
-                                        id="fileLogo"
-                                        className="input-archivo"
-                                        accept="image/*"
-                                        onChange={handleFileChange}
-                                    />
-                                    <img src={previews.fileLogo} alt="Logotipo Institucional" className="preview-mini" style={{ objectFit: 'contain', background: '#fff' }} />
-                                </div>
-                            </div>
+                        <div className="info-group">
+                            <label htmlFor="numeroEmergencia" className="info-label">Línea de Emergencias</label>
+                            <input
+                                type="text"
+                                id="numeroEmergencia"
+                                className="info-input"
+                                value={formData.numeroEmergencia}
+                                onChange={handleChange}
+                                placeholder="Ej: 0800-SALUD-00"
+                                required
+                            />
                         </div>
 
-                        {/* Botones de Acción */}
-                        <div className="form-acciones">
-                            <button type="reset" className="btn btn-limpiar">Limpiar Formulario</button>
-                            <button type="submit" className="btn btn-guardar">Registrar Centro de Salud</button>
+                        <div className="info-group">
+                            <label htmlFor="whatsapp" className="info-label">WhatsApp / Asistente Virtual</label>
+                            <input
+                                type="text"
+                                id="whatsapp"
+                                className="info-input"
+                                value={formData.whatsapp}
+                                onChange={handleChange}
+                                placeholder="Ej: 0414-0000000"
+                            />
+                        </div>
+                    </div>
+
+                    {/* Directiva y Responsables */}
+                    <h2 style={{ marginTop: '1.5rem' }}><i className="fa-solid fa-user-doctor" style={{ color: 'var(--primary)' }}></i> Directiva y Responsables</h2>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+                        <div className="info-group">
+                            <label htmlFor="gerente" className="info-label">CEO / Gerente a Cargo</label>
+                            <input
+                                type="text"
+                                id="gerente"
+                                className="info-input"
+                                value={formData.gerente}
+                                onChange={handleChange}
+                                placeholder="Nombre del director general"
+                                required
+                            />
                         </div>
 
-                    </form>
-                </div>
+                        <div className="info-group">
+                            <label htmlFor="directorMedico" className="info-label">Director Médico</label>
+                            <input
+                                type="text"
+                                id="directorMedico"
+                                className="info-input"
+                                value={formData.directorMedico}
+                                onChange={handleChange}
+                                placeholder="Nombre del director médico"
+                            />
+                        </div>
 
-                {/* Sección Inferior: Listado de Centros Existentes */}
-                <div className="tarjeta-listado">
-                    <h2><i className="fa-solid fa-list-check" style={{ color: 'var(--primary)' }}></i> Centros de Salud Registrados en el Sistema</h2>
-                    <p>Directorio institucional de centros habilitados para emisión de certificados y vacunación.</p>
-                    <hr />
+                        <div className="info-group">
+                            <label htmlFor="directorComercial" className="info-label">Director Comercial</label>
+                            <input
+                                type="text"
+                                id="directorComercial"
+                                className="info-input"
+                                value={formData.directorComercial}
+                                onChange={handleChange}
+                                placeholder="Nombre del coordinador"
+                            />
+                        </div>
+                    </div>
 
+                    {/* Ubicación Geográfica */}
+                    <h2 style={{ marginTop: '1.5rem' }}><i className="fa-solid fa-location-dot" style={{ color: 'var(--primary)' }}></i> Ubicación Geográfica</h2>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+                        <div className="info-group">
+                            <label htmlFor="idEstado" className="info-label">Estado</label>
+                            <select id="idEstado" className="info-input" value={formData.idEstado} onChange={handleChange}>
+                                <option value="">Todos / Seleccione...</option>
+                                {estados.map((est) => (
+                                    <option key={est.id_estado} value={est.id_estado}>{est.nombre}</option>
+                                ))}
+                            </select>
+                        </div>
+
+                        <div className="info-group">
+                            <label htmlFor="idMunicipio" className="info-label">Municipio</label>
+                            <select id="idMunicipio" className="info-input" value={formData.idMunicipio} onChange={handleChange}>
+                                <option value="">Todos / Seleccione...</option>
+                                {municipiosFiltrados.map((mun) => (
+                                    <option key={mun.id_municipio} value={mun.id_municipio}>{mun.nombre}</option>
+                                ))}
+                            </select>
+                        </div>
+
+                        <div className="info-group">
+                            <label htmlFor="idParroquia" className="info-label">Parroquia *</label>
+                            <select
+                                id="idParroquia"
+                                className="info-input"
+                                value={formData.idParroquia}
+                                onChange={handleChange}
+                                required
+                            >
+                                <option value="">Seleccione parroquia...</option>
+                                {parroquiasFiltradas.map((par) => (
+                                    <option key={par.id_parroquia} value={par.id_parroquia}>{par.nombre}</option>
+                                ))}
+                            </select>
+                        </div>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem' }}>
+                        <div className="info-group">
+                            <label htmlFor="direccion" className="info-label">Dirección Física Exacta *</label>
+                            <input
+                                type="text"
+                                id="direccion"
+                                className="info-input"
+                                value={formData.direccion}
+                                onChange={handleChange}
+                                placeholder="Av. Principal, Sector..."
+                                required
+                            />
+                        </div>
+
+                        <div className="info-group">
+                            <label htmlFor="direccionAlt" className="info-label">Punto de Referencia / Sede Alterna</label>
+                            <input
+                                type="text"
+                                id="direccionAlt"
+                                className="info-input"
+                                value={formData.direccionAlt}
+                                onChange={handleChange}
+                                placeholder="Frente a la plaza..."
+                            />
+                        </div>
+                    </div>
+
+                    {/* Anexos Fotográficos y Logotipo */}
+                    <h2 style={{ marginTop: '1.5rem' }}><i className="fa-solid fa-images" style={{ color: 'var(--primary)' }}></i> Anexos y Logotipo</h2>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', marginBottom: '1rem' }}>
+                        <div className="info-group">
+                            <label className="info-label">Fachada Exterior</label>
+                            <input type="file" accept="image/*" onChange={(e) => handleFileChange(e, 'anexo_ext')} />
+                            {previews.anexo_ext && (
+                                <img src={previews.anexo_ext} alt="Fachada" style={{ width: '100%', height: '100px', objectFit: 'cover', marginTop: '0.5rem', borderRadius: '8px' }} />
+                            )}
+                        </div>
+
+                        <div className="info-group">
+                            <label className="info-label">Área Interna</label>
+                            <input type="file" accept="image/*" onChange={(e) => handleFileChange(e, 'anexo_int')} />
+                            {previews.anexo_int && (
+                                <img src={previews.anexo_int} alt="Interior" style={{ width: '100%', height: '100px', objectFit: 'cover', marginTop: '0.5rem', borderRadius: '8px' }} />
+                            )}
+                        </div>
+
+                        <div className="info-group">
+                            <label className="info-label">Logotipo Oficial</label>
+                            <input type="file" accept="image/*" onChange={(e) => handleFileChange(e, 'logo')} />
+                            {previews.logo && (
+                                <img src={previews.logo} alt="Logo" style={{ width: '100%', height: '100px', objectFit: 'contain', marginTop: '0.5rem', borderRadius: '8px' }} />
+                            )}
+                        </div>
+                    </div>
+
+                    <div className="form-acciones">
+                        <button type="button" onClick={handleReset} className="btn btn-limpiar">Limpiar Formulario</button>
+                        <button type="submit" className="btn btn-enviar" disabled={guardando}>
+                            {guardando ? 'Registrando...' : 'Registrar Centro de Salud'}
+                        </button>
+                    </div>
+                </form>
+
+                {/* Directorio de Centros Registrados */}
+                <div style={{ marginTop: '2.5rem' }}>
+                    <h2><i className="fa-solid fa-list-check" style={{ color: 'var(--primary)' }}></i> Centros de Salud Registrados</h2>
                     <div className="tabla-responsive">
-                        <table className="tabla-centros">
+                        <table>
                             <thead>
                                 <tr>
                                     <th>Institución</th>
                                     <th>RIF</th>
-                                    <th>Director Responsable</th>
-                                    <th>Sedes Asociadas</th>
-                                    <th>Contacto Máster</th>
-                                    <th>Estado</th>
+                                    <th>Ubicación</th>
+                                    <th>Gerente</th>
+                                    <th>Emergencias</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                <tr>
-                                    <td>
-                                        <img src="logo.webp" alt="Fénix Salud" className="mini-thumb" />
-                                        <strong>Centro Clínico Fénix Salud</strong>
-                                    </td>
-                                    <td>J-299290548</td>
-                                    <td>Dr. Alberto Canorea (Dir. Médico)</td>
-                                    <td>San Bernardino, Parque Cristal, Vitalia Los Ruices</td>
-                                    <td>0500-3364901</td>
-                                    <td><span className="badge-estado-centro">Activo</span></td>
-                                </tr>
+                                {cargando ? (
+                                    <tr><td colSpan="5" style={{ textAlign: 'center' }}>Cargando centros...</td></tr>
+                                ) : centrosLista.length === 0 ? (
+                                    <tr><td colSpan="5" style={{ textAlign: 'center' }}>No hay centros registrados todavía.</td></tr>
+                                ) : (
+                                    centrosLista.map((c) => (
+                                        <tr key={c.id_centro}>
+                                            <td><strong>{c.nombre}</strong></td>
+                                            <td>{c.rif}</td>
+                                            <td>{[c.estado, c.municipio, c.parroquia].filter(Boolean).join(', ') || c.direccion}</td>
+                                            <td>{c.gerente}</td>
+                                            <td>{c.numero_emergencia}</td>
+                                        </tr>
+                                    ))
+                                )}
                             </tbody>
                         </table>
                     </div>
                 </div>
-
             </main>
         </div>
     );

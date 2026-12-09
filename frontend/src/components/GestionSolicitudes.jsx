@@ -1,21 +1,85 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import './GestionSolicitudes.css';
 
-export default function GestionSolicitudes({ onNavigate }) {
+const API_URL = 'http://localhost:3000/api';
 
-    const irA = (e, vista) => {
+export default function GestionSolicitudes({ onNavigate }) {
+    const [solicitudes, setSolicitudes] = useState([]);
+    const [cargando, setCargando] = useState(true);
+
+    useEffect(() => {
+        const cargarSolicitudes = async () => {
+            try {
+                const [resSol, resPers, resVacunas] = await Promise.allSettled([
+                    fetch(`${API_URL}/solicitudes`),
+                    fetch(`${API_URL}/personas`),
+                    fetch(`${API_URL}/vacunas`)
+                ]);
+
+                const listaSol =
+                    resSol.status === 'fulfilled' && resSol.value.ok ? await resSol.value.json() : [];
+                const listaPers =
+                    resPers.status === 'fulfilled' && resPers.value.ok ? await resPers.value.json() : [];
+                const listaVacunas =
+                    resVacunas.status === 'fulfilled' && resVacunas.value.ok ? await resVacunas.value.json() : [];
+
+                if (!Array.isArray(listaSol)) {
+                    setSolicitudes([]);
+                    return;
+                }
+
+                // Filtrar las solicitudes pendientes (o sin estatus cerrado) y enriquecer con cédula y nombre de vacuna
+                const formateadas = listaSol
+                    .filter((item) => {
+                        const est = (item.estatus || item.estado || 'pendiente').toLowerCase();
+                        return est === 'pendiente' || est === 'en proceso' || est === 'solicitada';
+                    })
+                    .map((item, index) => {
+                        const personaObj = Array.isArray(listaPers)
+                            ? listaPers.find((p) => p.id_persona === item.id_persona || p.cedula === item.cedula)
+                            : null;
+
+                        const vacunaObj = Array.isArray(listaVacunas)
+                            ? listaVacunas.find((v) => v.id_vacuna === item.id_vacuna)
+                            : null;
+
+                        const cedulaFinal =
+                            item.cedula || (personaObj ? personaObj.cedula : `ID-${item.id_persona || index + 1}`);
+
+                        const nombreVacuna =
+                            item.nombre_vacuna ||
+                            item.vacuna ||
+                            (vacunaObj ? vacunaObj.nombre || vacunaObj.nombre_vacuna : 'Vacuna por asignar');
+
+                        const dosisTexto = item.numero_dosis || item.dosis;
+
+                        return {
+                            ...item,
+                            cedula: cedulaFinal,
+                            vacuna: dosisTexto ? `${nombreVacuna} (${dosisTexto})` : nombreVacuna
+                        };
+                    });
+
+                setSolicitudes(formateadas);
+            } catch (error) {
+                console.error('Error al cargar solicitudes pendientes:', error);
+            } finally {
+                setCargando(false);
+            }
+        };
+
+        cargarSolicitudes();
+    }, []);
+
+    const irA = (e, vista, solicitudSeleccionada = null) => {
         e.preventDefault();
+        if (solicitudSeleccionada) {
+            localStorage.setItem('solicitudSeleccionada', JSON.stringify(solicitudSeleccionada));
+        }
         if (onNavigate) {
             onNavigate(vista);
         }
     };
-
-    const solicitudes = [
-        { cedula: 'V-26451892', vacuna: 'Fiebre Amarilla (Primera Dosis)' },
-        { cedula: 'V-19823410', vacuna: 'Toxoide Tetánico (Refuerzo)' },
-        { cedula: 'V-30124598', vacuna: 'Hepatitis B (Segunda Dosis)' },
-        { cedula: 'V-24510983', vacuna: 'Pentavalente (Infantil)' }
-    ];
 
     return (
         <div className="gestion-solicitudes-root">
@@ -64,21 +128,35 @@ export default function GestionSolicitudes({ onNavigate }) {
                             </tr>
                         </thead>
                         <tbody>
-                            {solicitudes.map((item, index) => (
-                                <tr key={index}>
-                                    <td><strong>{item.cedula}</strong></td>
-                                    <td>{item.vacuna}</td>
-                                    <td style={{ textAlign: 'center' }}>
-                                        <a
-                                            href="#detalle-solicitud"
-                                            onClick={(e) => irA(e, 'detalle-solicitud')}
-                                            className="btn-detalles"
-                                        >
-                                            <i className="fa-solid fa-eye"></i> Ver detalles
-                                        </a>
+                            {cargando ? (
+                                <tr>
+                                    <td colSpan="3" style={{ textAlign: 'center', padding: '1.5rem' }}>
+                                        Cargando solicitudes pendientes desde la base de datos...
                                     </td>
                                 </tr>
-                            ))}
+                            ) : solicitudes.length === 0 ? (
+                                <tr>
+                                    <td colSpan="3" style={{ textAlign: 'center', padding: '1.5rem' }}>
+                                        No hay solicitudes pendientes por gestionar en este momento.
+                                    </td>
+                                </tr>
+                            ) : (
+                                solicitudes.map((item, index) => (
+                                    <tr key={item.id_solicitud || index}>
+                                        <td><strong>{item.cedula}</strong></td>
+                                        <td>{item.vacuna}</td>
+                                        <td style={{ textAlign: 'center' }}>
+                                            <a
+                                                href="#detalle-solicitud"
+                                                onClick={(e) => irA(e, 'detalle-solicitud', item)}
+                                                className="btn-detalles"
+                                            >
+                                                <i className="fa-solid fa-eye"></i> Ver detalles
+                                            </a>
+                                        </td>
+                                    </tr>
+                                ))
+                            )}
                         </tbody>
                     </table>
                 </div>

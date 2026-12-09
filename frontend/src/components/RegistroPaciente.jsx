@@ -1,33 +1,108 @@
 import React, { useState } from 'react';
+import Swal from 'sweetalert2';
 import './RegistroPaciente.css';
 
+const API_URL = 'http://localhost:3000/api';
+
+const estadoInicial = {
+    tipoDoc: 'V',
+    cedula: '',
+    primerNombre: '',
+    segundoNombre: '',
+    primerApellido: '',
+    segundoApellido: '',
+    fechaNacimiento: '',
+    genero: '',
+    telefono: '',
+    email: '',
+    tipoSangre: 'O+',
+    tutorLegal: '',
+    direccion: '',
+    alergias: '',
+    afecciones: ''
+};
+
 export default function RegistroPaciente({ onNavigate }) {
-    // Estado para los campos del formulario de nuevo paciente
-    const [formData, setFormData] = useState({
-        tipoDoc: 'V',
-        cedula: '',
-        nombres: '',
-        apellidos: '',
-        fechaNacimiento: '',
-        genero: '',
-        telefono: '',
-        email: '',
-        tipoSangre: 'O+',
-        tutorLegal: '',
-        alergias: ''
-    });
+    const [formData, setFormData] = useState(estadoInicial);
+    const [guardando, setGuardando] = useState(false);
 
     const handleChange = (e) => {
         const { id, value } = e.target;
         setFormData((prev) => ({ ...prev, [id]: value }));
     };
 
-    const handleSubmit = (e) => {
-        e.preventDefault();
-        alert(`¡Paciente ${formData.nombres} ${formData.apellidos} registrado exitosamente!`);
+    const handleReset = () => {
+        setFormData(estadoInicial);
     };
 
-    // Función para manejar la navegación sin recargar la página
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        setGuardando(true);
+
+        try {
+            // Asegurar formato estándar de cédula (Ej: V-33300072)
+            const cedulaCruda = formData.cedula.trim().toUpperCase();
+            const cedulaFormateada = /^[VEP]-/.test(cedulaCruda)
+                ? cedulaCruda
+                : `${formData.tipoDoc}-${cedulaCruda.replace(/^[VEP]-?/, '')}`;
+
+            const payload = {
+                tipo_documento: formData.tipoDoc,
+                cedula: cedulaFormateada,
+                primer_nombre: formData.primerNombre.trim(),
+                segundo_nombre: formData.segundoNombre.trim() || null,
+                primer_apellido: formData.primerApellido.trim(),
+                segundo_apellido: formData.segundoApellido.trim() || null,
+                fecha_nacimiento: formData.fechaNacimiento,
+                genero: formData.genero.toLowerCase(),
+                telefono: formData.telefono.trim(),
+                correo: formData.email.trim() || null,
+                grupo_sanguineo: formData.tipoSangre.toLowerCase(),
+                tutor_legal: formData.tutorLegal.trim() || 'No posee',
+                direccion: formData.direccion.trim() || null,
+                alergias: formData.alergias.trim() || null,
+                afecciones: formData.afecciones.trim() || null
+            };
+
+            const respuesta = await fetch(`${API_URL}/personas`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!respuesta.ok) {
+                const errData = await respuesta.json().catch(() => ({}));
+                throw new Error(errData.mensaje || errData.error || 'No se pudo registrar el paciente');
+            }
+
+            const nombreCompleto = [
+                payload.primer_nombre,
+                payload.segundo_nombre,
+                payload.primer_apellido,
+                payload.segundo_apellido
+            ]
+                .filter(Boolean)
+                .join(' ');
+
+            await Swal.fire({
+                title: '¡Paciente Registrado!',
+                text: `${nombreCompleto} (${cedulaFormateada}) ha sido incorporado al sistema nacional.`,
+                icon: 'success',
+                confirmButtonText: 'Aceptar'
+            });
+
+            handleReset();
+        } catch (error) {
+            Swal.fire(
+                'Error al registrar paciente',
+                error.message || 'Verifica que el servidor backend esté encendido en el puerto 3000.',
+                'error'
+            );
+        } finally {
+            setGuardando(false);
+        }
+    };
+
     const irA = (e, vista) => {
         e.preventDefault();
         if (onNavigate) {
@@ -96,28 +171,51 @@ export default function RegistroPaciente({ onNavigate }) {
                                 />
                             </div>
 
-                            {/* Nombres y Apellidos */}
+                            {/* Primer Nombre y Segundo Nombre */}
                             <div className="grupo-campo">
-                                <label htmlFor="nombres">Nombres</label>
+                                <label htmlFor="primerNombre">Primer Nombre</label>
                                 <input
                                     type="text"
-                                    id="nombres"
-                                    value={formData.nombres}
+                                    id="primerNombre"
+                                    value={formData.primerNombre}
                                     onChange={handleChange}
-                                    placeholder="Ej: María Valentina"
+                                    placeholder="Ej: María"
                                     required
                                 />
                             </div>
 
                             <div className="grupo-campo">
-                                <label htmlFor="apellidos">Apellidos</label>
+                                <label htmlFor="segundoNombre">Segundo Nombre (Opcional)</label>
                                 <input
                                     type="text"
-                                    id="apellidos"
-                                    value={formData.apellidos}
+                                    id="segundoNombre"
+                                    value={formData.segundoNombre}
                                     onChange={handleChange}
-                                    placeholder="Ej: Gómez Rivas"
+                                    placeholder="Ej: Valentina"
+                                />
+                            </div>
+
+                            {/* Primer Apellido y Segundo Apellido */}
+                            <div className="grupo-campo">
+                                <label htmlFor="primerApellido">Primer Apellido</label>
+                                <input
+                                    type="text"
+                                    id="primerApellido"
+                                    value={formData.primerApellido}
+                                    onChange={handleChange}
+                                    placeholder="Ej: Gómez"
                                     required
+                                />
+                            </div>
+
+                            <div className="grupo-campo">
+                                <label htmlFor="segundoApellido">Segundo Apellido (Opcional)</label>
+                                <input
+                                    type="text"
+                                    id="segundoApellido"
+                                    value={formData.segundoApellido}
+                                    onChange={handleChange}
+                                    placeholder="Ej: Rivas"
                                 />
                             </div>
 
@@ -194,24 +292,49 @@ export default function RegistroPaciente({ onNavigate }) {
                                 />
                             </div>
 
-                            {/* Campo ancho completo: Antecedentes o Alergias */}
-                            <div className="grupo-campo col-completa">
-                                <label htmlFor="alergias">Alergias o Condiciones Médicas Conocidas</label>
-                                <textarea
-                                    id="alergias"
-                                    value={formData.alergias}
-                                    onChange={handleChange}
-                                    placeholder="Indicar si es alérgico a la penicilina, asmático, diabético, etc. Si no presenta, dejar en blanco."
-                                ></textarea>
-                            </div>
+                            {/* Dirección Domiciliaria */}
+                          <div className="grupo-campo col-completa">
+                              <label htmlFor="direccion">Dirección de Residencia</label>
+                              <input
+                                  type="text"
+                                  id="direccion"
+                                  value={formData.direccion}
+                                  onChange={handleChange}
+                                  placeholder="Ej: Estado Guárico, San Juan de los Morros, Sector..."
+                                  required
+                              />
+                          </div>
+
+                          {/* Alergias */}
+                          <div className="grupo-campo">
+                              <label htmlFor="alergias">Alergias Conocidas</label>
+                              <textarea
+                                  id="alergias"
+                                  value={formData.alergias}
+                                  onChange={handleChange}
+                                  placeholder="Ej: Penicilina, sulfas, látex... (Dejar vacío si no presenta)"
+                              ></textarea>
+                          </div>
+
+                          {/* Afecciones / Condiciones Médicas */}
+                          <div className="grupo-campo">
+                              <label htmlFor="afecciones">Afecciones o Condiciones Médicas</label>
+                              <textarea
+                                  id="afecciones"
+                                  value={formData.afecciones}
+                                  onChange={handleChange}
+                                  placeholder="Ej: Asma, hipertensión, diabetes... (Dejar vacío si no presenta)"
+                              ></textarea>
+                          </div>
+
 
                         </div>
 
                         {/* Botones de Acción */}
                         <div className="form-acciones">
-                            <button type="reset" className="btn btn-cancelar">Limpiar</button>
-                            <button type="submit" className="btn btn-primario">
-                                <i className="fa-solid fa-floppy-disk"></i> Registrar Paciente
+                            <button type="button" onClick={handleReset} className="btn btn-cancelar">Limpiar</button>
+                            <button type="submit" className="btn btn-primario" disabled={guardando}>
+                                <i className="fa-solid fa-floppy-disk"></i> {guardando ? 'Registrando...' : 'Registrar Paciente'}
                             </button>
                         </div>
                     </form>

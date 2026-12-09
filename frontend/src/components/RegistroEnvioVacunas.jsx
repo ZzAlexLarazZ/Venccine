@@ -1,15 +1,53 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import Swal from 'sweetalert2';
 import './RegistroEnvioVacunas.css';
+
+const API_URL = 'http://localhost:3000/api';
 
 export default function RegistroEnvioVacunas({ onNavigate }) {
     const initialState = {
-        estadoDestino: '',
+        idEstado: '',
         loteVacuna: '',
-        nombreVacuna: '',
+        idVacuna: '',
         cantidad: ''
     };
 
     const [formData, setFormData] = useState(initialState);
+    const [estados, setEstados] = useState([]);
+    const [vacunas, setVacunas] = useState([]);
+    const [dosisCatalogo, setDosisCatalogo] = useState([]);
+    const [enviando, setEnviando] = useState(false);
+
+    useEffect(() => {
+        const cargarCatalogos = async () => {
+            try {
+                const [resEstados, resVacunas, resDosis] = await Promise.allSettled([
+                    fetch(`${API_URL}/estados`),
+                    fetch(`${API_URL}/vacunas`),
+                    fetch(`${API_URL}/dosis`)
+                ]);
+
+                if (resEstados.status === 'fulfilled' && resEstados.value.ok) {
+                    const dataEstados = await resEstados.value.json();
+                    if (Array.isArray(dataEstados)) setEstados(dataEstados);
+                }
+
+                if (resVacunas.status === 'fulfilled' && resVacunas.value.ok) {
+                    const dataVacunas = await resVacunas.value.json();
+                    if (Array.isArray(dataVacunas)) setVacunas(dataVacunas);
+                }
+
+                if (resDosis.status === 'fulfilled' && resDosis.value.ok) {
+                    const dataDosis = await resDosis.value.json();
+                    if (Array.isArray(dataDosis)) setDosisCatalogo(dataDosis);
+                }
+            } catch (error) {
+                console.error('Error cargando estados y vacunas:', error);
+            }
+        };
+
+        cargarCatalogos();
+    }, []);
 
     const handleChange = (e) => {
         const { id, value } = e.target;
@@ -20,9 +58,71 @@ export default function RegistroEnvioVacunas({ onNavigate }) {
         setFormData(initialState);
     };
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
-        alert(`¡Envío de ${formData.cantidad} dosis (${formData.nombreVacuna}, Lote: ${formData.loteVacuna}) registrado con éxito hacia el estado ${formData.estadoDestino}!`);
+        const cantidadNum = Number(formData.cantidad);
+
+        if (cantidadNum <= 0) {
+            Swal.fire('Cantidad inválida', 'Ingresa una cantidad de dosis mayor a 0.', 'warning');
+            return;
+        }
+
+        const estadoObj = estados.find((est) => String(est.id_estado) === String(formData.idEstado));
+        const vacunaObj = vacunas.find(
+            (v) => String(v.id_vacunas || v.id_vacuna) === String(formData.idVacuna)
+        );
+
+        if (!estadoObj || !vacunaObj) {
+            Swal.fire('Selección requerida', 'Selecciona un estado destino y un biológico válido.', 'warning');
+            return;
+        }
+
+        const nombreEstado = estadoObj.nombre;
+        const nombreVacuna = vacunaObj.nombre || vacunaObj.nombre_vacuna;
+        const idVacunaReal = vacunaObj.id_vacunas || vacunaObj.id_vacuna;
+        const idDosisRef = dosisCatalogo.length > 0 ? dosisCatalogo[0].id_dosis : null;
+
+        setEnviando(true);
+        try {
+            const payload = {
+                destino: nombreEstado,
+                fecha: new Date().toISOString().split('T')[0],
+                lote: formData.loteVacuna.trim(),
+                vacuna: nombreVacuna,
+                cantidad: cantidadNum,
+                id_estado: Number(estadoObj.id_estado),
+                id_vacunas: Number(idVacunaReal),
+                id_dosis: idDosisRef
+            };
+
+            const respuesta = await fetch(`${API_URL}/ministerio`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!respuesta.ok) {
+                const errData = await respuesta.json().catch(() => ({}));
+                throw new Error(errData.error || errData.mensaje || `Error HTTP ${respuesta.status}`);
+            }
+
+            await Swal.fire({
+                title: '¡Envío Registrado!',
+                text: `Se enviaron ${cantidadNum} dosis (${nombreVacuna}, Lote: ${formData.loteVacuna}) hacia el estado ${nombreEstado}.`,
+                icon: 'success',
+                confirmButtonText: 'Aceptar'
+            });
+
+            handleReset();
+        } catch (error) {
+            Swal.fire(
+                'Error al registrar envío',
+                error.message || 'No se pudo guardar en la tabla ministerio.',
+                'error'
+            );
+        } finally {
+            setEnviando(false);
+        }
     };
 
     const irA = (e, vista) => {
@@ -54,9 +154,8 @@ export default function RegistroEnvioVacunas({ onNavigate }) {
                 <a href="#gestion" onClick={(e) => irA(e, 'gestion-solicitudes.html')}>Gestión Citas</a>
                 <a href="#historial" onClick={(e) => irA(e, 'historial-master.html')}>Historial Clínico</a>
                 <a href="#validacion" onClick={(e) => irA(e, 'validacion-comprobante.html')}>Validación</a>
-                <a href="#envio" onClick={(e) => irA(e, 'registro-envio.html')}>Envío de Vacunas</a>
+                <a href="#envio" onClick={(e) => irA(e, 'registro-envio.html')} className="activo">Envío de Vacunas</a>
                 <a href="#distribucion" onClick={(e) => irA(e, 'distribucion-regional.html')}>Distribución Subregional</a>
-                {/* Puedes añadir una ruta nueva si gustas para este envío, o dejar la navegación base */}
                 <a href="#login" onClick={(e) => irA(e, 'login')} style={{ color: '#dc2626' }}>Acceso / Salir</a>
             </nav>
 
@@ -74,39 +173,20 @@ export default function RegistroEnvioVacunas({ onNavigate }) {
 
                     {/* Estado Destino (Subregión) */}
                     <div className="info-group">
-                        <label htmlFor="estadoDestino" className="info-label">Estado Destino (Subregión):</label>
+                        <label htmlFor="idEstado" className="info-label">Estado Destino (Subregión):</label>
                         <select
-                            id="estadoDestino"
+                            id="idEstado"
                             className="info-input"
-                            value={formData.estadoDestino}
+                            value={formData.idEstado}
                             onChange={handleChange}
                             required
                         >
                             <option value="">Seleccione el estado de destino...</option>
-                            <option value="Amazonas">Amazonas</option>
-                            <option value="Anzoátegui">Anzoátegui</option>
-                            <option value="Apure">Apure</option>
-                            <option value="Aragua">Aragua</option>
-                            <option value="Barinas">Barinas</option>
-                            <option value="Bolívar">Bolívar</option>
-                            <option value="Carabobo">Carabobo</option>
-                            <option value="Cojedes">Cojedes</option>
-                            <option value="Delta Amacuro">Delta Amacuro</option>
-                            <option value="Distrito Capital">Distrito Capital</option>
-                            <option value="Falcón">Falcón</option>
-                            <option value="Guárico">Guárico</option>
-                            <option value="Lara">Lara</option>
-                            <option value="Mérida">Mérida</option>
-                            <option value="Miranda">Miranda</option>
-                            <option value="Monagas">Monagas</option>
-                            <option value="Nueva Esparta">Nueva Esparta</option>
-                            <option value="Portuguesa">Portuguesa</option>
-                            <option value="Sucre">Sucre</option>
-                            <option value="Táchira">Táchira</option>
-                            <option value="Trujillo">Trujillo</option>
-                            <option value="La Guaira">La Guaira</option>
-                            <option value="Yaracuy">Yaracuy</option>
-                            <option value="Zulia">Zulia</option>
+                            {estados.map((est) => (
+                                <option key={est.id_estado} value={est.id_estado}>
+                                    {est.nombre}
+                                </option>
+                            ))}
                         </select>
                     </div>
 
@@ -126,16 +206,24 @@ export default function RegistroEnvioVacunas({ onNavigate }) {
                         </div>
 
                         <div className="info-group">
-                            <label htmlFor="nombreVacuna" className="info-label">Nombre del Biológico / Vacuna:</label>
-                            <input
-                                type="text"
-                                id="nombreVacuna"
+                            <label htmlFor="idVacuna" className="info-label">Nombre del Biológico / Vacuna:</label>
+                            <select
+                                id="idVacuna"
                                 className="info-input"
-                                placeholder="Ej: Fiebre Amarilla / Pentavalente"
-                                value={formData.nombreVacuna}
+                                value={formData.idVacuna}
                                 onChange={handleChange}
                                 required
-                            />
+                            >
+                                <option value="">Seleccione el biológico...</option>
+                                {vacunas.map((v) => {
+                                    const idVal = v.id_vacunas || v.id_vacuna;
+                                    return (
+                                        <option key={idVal} value={idVal}>
+                                            {v.nombre || v.nombre_vacuna}
+                                        </option>
+                                    );
+                                })}
+                            </select>
                         </div>
                     </div>
 
@@ -157,8 +245,8 @@ export default function RegistroEnvioVacunas({ onNavigate }) {
                     {/* Botones de Acción */}
                     <div className="form-acciones">
                         <button type="button" onClick={handleReset} className="btn btn-limpiar">Limpiar</button>
-                        <button type="submit" className="btn btn-enviar">
-                            <i className="fa-solid fa-paper-plane"></i> Registrar y Enviar
+                        <button type="submit" className="btn btn-enviar" disabled={enviando}>
+                            <i className="fa-solid fa-paper-plane"></i> {enviando ? 'Registrando...' : 'Registrar y Enviar'}
                         </button>
                     </div>
 

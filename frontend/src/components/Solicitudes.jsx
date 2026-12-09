@@ -1,24 +1,229 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import Swal from 'sweetalert2';
 import './Solicitudes.css';
 
+const API_URL = 'http://localhost:3000/api';
+
+const vacunasRespaldo = [
+    'Toxoide Tetánico (Refuerzo)',
+    'Fiebre Amarilla (Dosis Única)',
+    'COVID-19 (Dosis de Refuerzo)',
+    'Hepatitis B (Segunda Dosis)',
+    'Influenza Estacional',
+    'Pentavalente'
+];
+
 export default function Solicitudes({ onNavigate }) {
-    const [formData, setFormData] = useState({
+    const estadoInicial = {
         cedulaPaciente: '',
         nombrePaciente: '',
         direccionPaciente: '',
         telefonoPaciente: '',
         correoPaciente: '',
-        vacunaSolicitada: 'Toxoide Tetánico (Refuerzo)'
-    });
+        vacunaSolicitada: ''
+    };
+
+    const [formData, setFormData] = useState(estadoInicial);
+    const [pacienteEncontrado, setPacienteEncontrado] = useState(null);
+    const [vacunasBD, setVacunasBD] = useState([]);
+    const [direccionesBD, setDireccionesBD] = useState([]);
+    const [enviando, setEnviando] = useState(false);
+
+    useEffect(() => {
+        const cargarCatalogos = async () => {
+            try {
+                const [resVac, resDirs] = await Promise.allSettled([
+                    fetch(`${API_URL}/vacunas`),
+                    fetch(`${API_URL}/direcciones`)
+                ]);
+
+                if (resVac.status === 'fulfilled' && resVac.value.ok) {
+                    const dataVac = await resVac.value.json();
+                    if (Array.isArray(dataVac) && dataVac.length > 0) {
+                        setVacunasBD(dataVac);
+                    }
+                }
+
+                if (resDirs.status === 'fulfilled' && resDirs.value.ok) {
+                    const dataDirs = await resDirs.value.json();
+                    if (Array.isArray(dataDirs)) {
+                        setDireccionesBD(dataDirs);
+                    }
+                }
+            } catch (error) {
+                console.error('Error cargando catálogos de solicitudes:', error);
+            }
+        };
+
+        cargarCatalogos();
+    }, []);
+
+    // Buscar datos del ciudadano si ya existe en la base de datos
+    const buscarCiudadanoPorCedula = async (cedulaRaw) => {
+        const cedulaLimpia = cedulaRaw.trim();
+        if (!cedulaLimpia) {
+            setPacienteEncontrado(null);
+            return null;
+        }
+
+        try {
+            const resp = await fetch(`${API_URL}/personas/${encodeURIComponent(cedulaLimpia)}`);
+            if (!resp.ok) {
+                setPacienteEncontrado(null);
+                return null;
+            }
+
+            const persona = await resp.json();
+            const nombreCompleto = [
+                persona.primer_nombre,
+                persona.segundo_nombre,
+                persona.primer_apellido,
+                persona.segundo_apellido
+            ]
+                .filter(Boolean)
+                .map((s) => String(s).trim())
+                .join(' ');
+
+            const dirObj = direccionesBD.find(
+                (d) => d.id_persona === persona.id_persona || d.id_direccion === persona.id_direccion
+            );
+            const textoDir = dirObj
+                ? [dirObj.estado, dirObj.municipio, dirObj.parroquia, dirObj.sector || dirObj.referencia]
+                      .filter(Boolean)
+                      .join(', ')
+                : '';
+
+            setPacienteEncontrado(persona);
+            setFormData((prev) => ({
+                ...prev,
+                cedulaPaciente: persona.cedula || cedulaLimpia,
+                nombrePaciente: nombreCompleto || prev.nombrePaciente,
+                direccionPaciente: textoDir || prev.direccionPaciente,
+                telefonoPaciente: persona.telefono || prev.telefonoPaciente,
+                correoPaciente: persona.correo || prev.correoPaciente
+            }));
+
+            return persona;
+        } catch (error) {
+            console.error('Error consultando ciudadano:', error);
+            return null;
+        }
+    };
 
     const handleChange = (e) => {
         const { id, value } = e.target;
+        if (id === 'cedulaPaciente') {
+            setPacienteEncontrado(null);
+        }
         setFormData((prev) => ({ ...prev, [id]: value }));
     };
 
-    const handleSubmit = (e) => {
+    const handleReset = () => {
+        setFormData(estadoInicial);
+        setPacienteEncontrado(null);
+    };
+
+    const handleSubmit = async (e) => {
         e.preventDefault();
-        alert(`¡Solicitud enviada con éxito para el paciente ${formData.nombrePaciente}!`);
+        setEnviando(true);
+
+        try {
+            const cedulaCruda = formData.cedulaPaciente.trim().toUpperCase();
+            const cedulaFormateada = /^[VEP]-/.test(cedulaCruda)
+                ? cedulaCruda
+                : `V-${cedulaCruda.replace(/^[VEP]-?/, '')}`;
+
+            let persona =
+                pacienteEncontrado || (await buscarCiudadanoPorCedula(cedulaFormateada));
+
+            // Si el ciudadano aún no existe en la tabla persona, lo registramos primero para obtener su id_persona
+            if (!persona || !persona.id_persona) {
+                const partesNombre = formData.nombrePaciente.trim().split(/\s+/);
+                const primerNombre = partesNombre[0] || 'Ciudadano';
+                const segundoNombre = partesNombre.length > 2 ? partesNombre[1] : null;
+                const primerApellido =
+                    partesNombre.length > 2
+                        ? partesNombre[2]
+                        : partesNombre[1] || 'Registrado';
+                const segundoApellido =
+                    partesNombre.length > 3 ? partesNombre.slice(3).join(' ') : null;
+
+                const resCrearPersona = await fetch(`${API_URL}/personas`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        tipo_documento: cedulaFormateada.charAt(0),
+                        cedula: cedulaFormateada,
+                        primer_nombre: primerNombre,
+                        segundo_nombre: segundoNombre,
+                        primer_apellido: primerApellido,
+                        segundo_apellido: segundoApellido,
+                        telefono: formData.telefonoPaciente.trim(),
+                        correo: formData.correoPaciente.trim()
+                    })
+                });
+
+                if (resCrearPersona.ok) {
+                    const creada = await resCrearPersona.json();
+                    persona = creada.id_persona
+                        ? creada
+                        : await buscarCiudadanoPorCedula(cedulaFormateada);
+                }
+            }
+
+            const vacunaObj = vacunasBD.find((v) => {
+                const nom = (v.nombre || v.nombre_vacuna || '').toLowerCase();
+                return (
+                    String(v.id_vacuna) === String(formData.vacunaSolicitada) ||
+                    nom === formData.vacunaSolicitada.trim().toLowerCase()
+                );
+            });
+
+            const nombreVacunaFinal = vacunaObj
+                ? vacunaObj.nombre || vacunaObj.nombre_vacuna
+                : formData.vacunaSolicitada;
+
+            const payload = {
+                id_persona: persona ? persona.id_persona : null,
+                cedula: cedulaFormateada,
+                nombre_paciente: formData.nombrePaciente.trim(),
+                direccion: formData.direccionPaciente.trim(),
+                telefono: formData.telefonoPaciente.trim(),
+                correo: formData.correoPaciente.trim(),
+                id_vacuna: vacunaObj ? vacunaObj.id_vacuna : null,
+                nombre_vacuna: nombreVacunaFinal,
+                fecha_solicitud: new Date().toISOString().split('T')[0],
+                estatus: 'Pendiente'
+            };
+
+            const respuesta = await fetch(`${API_URL}/solicitudes`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!respuesta.ok) {
+                const errData = await respuesta.json().catch(() => ({}));
+                throw new Error(errData.mensaje || errData.error || 'No se pudo enviar la solicitud');
+            }
+
+            await Swal.fire({
+                title: '¡Solicitud Enviada!',
+                text: `La solicitud de vacunación (${nombreVacunaFinal}) para ${formData.nombrePaciente} quedó registrada en estado Pendiente.`,
+                icon: 'success',
+                confirmButtonText: 'Aceptar'
+            });
+
+            handleReset();
+        } catch (error) {
+            Swal.fire(
+                'Error al enviar solicitud',
+                error.message || 'Verifica que el servidor backend esté encendido en el puerto 3000.',
+                'error'
+            );
+        } finally {
+            setEnviando(false);
+        }
     };
 
     const irA = (e, vista) => {
@@ -74,7 +279,8 @@ export default function Solicitudes({ onNavigate }) {
                             className="info-input"
                             value={formData.cedulaPaciente}
                             onChange={handleChange}
-                            placeholder="Ej: V-28541230"
+                            onBlur={(e) => buscarCiudadanoPorCedula(e.target.value)}
+                            placeholder="Ej: V-22918432"
                             required
                         />
                     </div>
@@ -146,19 +352,29 @@ export default function Solicitudes({ onNavigate }) {
                             required
                         >
                             <option value="">Seleccione una vacuna...</option>
-                            <option value="Toxoide Tetánico (Refuerzo)">Toxoide Tetánico (Refuerzo)</option>
-                            <option value="Fiebre Amarilla (Dosis Única)">Fiebre Amarilla (Dosis Única)</option>
-                            <option value="COVID-19 (Dosis de Refuerzo)">COVID-19 (Dosis de Refuerzo)</option>
-                            <option value="Hepatitis B (Segunda Dosis)">Hepatitis B (Segunda Dosis)</option>
-                            <option value="Influenza Estacional">Influenza Estacional</option>
-                            <option value="Pentavalente">Pentavalente</option>
+                            {vacunasBD.length > 0
+                                ? vacunasBD.map((v, idx) => {
+                                      const nombre = v.nombre || v.nombre_vacuna;
+                                      return (
+                                          <option key={v.id_vacuna || idx} value={nombre}>
+                                              {nombre}
+                                          </option>
+                                      );
+                                  })
+                                : vacunasRespaldo.map((nombre, idx) => (
+                                      <option key={idx} value={nombre}>
+                                          {nombre}
+                                      </option>
+                                  ))}
                         </select>
                     </div>
 
                     {/* Botones de Acción */}
                     <div className="form-acciones">
-                        <button type="reset" className="btn btn-limpiar">Limpiar</button>
-                        <button type="submit" className="btn btn-enviar">Enviar Solicitud</button>
+                        <button type="button" onClick={handleReset} className="btn btn-limpiar">Limpiar</button>
+                        <button type="submit" className="btn btn-enviar" disabled={enviando}>
+                            {enviando ? 'Enviando...' : 'Enviar Solicitud'}
+                        </button>
                     </div>
                 </form>
             </main>
